@@ -463,6 +463,8 @@
     <string name="UnlimitedRecentStickers">Unlimited Recent Stickers</string>
     <string name="KeepDeletedMessages">Keep Deleted Messages</string>
     <string name="KeepDeletedMessagesInfo">Automatically keeps messages deleted by others visible in private chats, groups and channels. Media that was never downloaded cannot be recovered.</string>
+    <string name="UnlockProtectedContent">Unlock Protected Content</string>
+    <string name="UnlockProtectedContentInfo">Allows screenshots, forwarding, copying and saving media in protected chats and channels.</string>
     <string name="HideReactions">Hide Reactions</string>
     <string name="HideReactionsInfo">Reactions will be completely hidden from the interface.</string>
     <string name="ReplyBackground">Background</string>

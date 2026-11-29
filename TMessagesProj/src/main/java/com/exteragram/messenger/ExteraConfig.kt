@@ -22,7 +22,7 @@ import android.util.Pair
 import androidx.core.content.edit
 import com.exteragram.messenger.backup.PreferencesUtils
 import com.exteragram.messenger.backup.PreferencesUtils.BackupItem
-import com.exteragram.messenger.TabIconsMode.TITLES_ONLY
+import com.exteragram.messenger.TabIconsMode.ICONS_AND_TITLES
 import com.exteragram.messenger.config.BooleanPref
 import com.exteragram.messenger.config.EnumPref
 import com.exteragram.messenger.config.FloatPref
@@ -213,6 +213,7 @@ var formatTimeWithSeconds by BooleanPref(false)
 var relativeLastSeen by BooleanPref(false)
 var inAppVibration by BooleanPref(true)
 var keepDeletedMessages by BooleanPref(true)
+var unlockProtectedContent by BooleanPref(true)
 var disableNotificationDelay by BooleanPref(false)
 var filterZalgo by BooleanPref(true)
 var downloadSpeedBoost by IntegerPref(0)
@@ -252,7 +253,7 @@ var hideFloatingButton by BooleanPref(false)
 var hideDialogsSearchBar by BooleanPref(false)
 var senderMiniAvatars by BooleanPref(true)
 var titleText by IntegerPref(0)
-var tabIcons by EnumPref(TITLES_ONLY)
+var tabIcons by EnumPref(ICONS_AND_TITLES)
 var tabCounterMode by EnumPref(TabCounterMode.ALL)
 var hideAllChats by BooleanPref(false)
 

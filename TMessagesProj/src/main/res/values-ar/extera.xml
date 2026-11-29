@@ -208,6 +208,8 @@
     <string name="UnlimitedRecentStickers">الملصقات الأخيرة غير المحدودة</string>
     <string name="KeepDeletedMessages">عرض الرسائل المحذوفة</string>
     <string name="KeepDeletedMessagesInfo">يُبقي الرسائل التي يحذفها الآخرون ظاهرة تلقائيًا في المحادثات والجروبات والقنوات. الوسائط التي لم تُنزَّل مسبقًا لا يمكن استرجاعها.</string>
+    <string name="UnlockProtectedContent">فتح المحتوى المحمي</string>
+    <string name="UnlockProtectedContentInfo">يسمح بلقطات الشاشة وإعادة التوجيه والنسخ وحفظ الوسائط في المحادثات والقنوات المحمية.</string>
     <!-- AI -->
     <string name="AIChatInfo2">إنشاء نص من الرسائل أو قبل الإرسال.</string>
     <!-- AI Services -->

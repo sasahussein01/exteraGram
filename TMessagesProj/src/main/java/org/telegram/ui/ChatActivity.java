@@ -13261,10 +13261,16 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canSaveSelectedMessage(MessageObject messageObject) {
+        if (com.exteragram.messenger.ExteraConfig.getUnlockProtectedContent()) {
+            return !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
+        }
         return !isPeerNoForwards() && !(messageObject.messageOwner != null && messageObject.messageOwner.noforwards) && !messageObject.isRoundOnce() && !messageObject.isVoiceOnce();
     }
 
     private boolean hasSelectedNoforwardsMessage() {
+        if (com.exteragram.messenger.ExteraConfig.getUnlockProtectedContent()) {
+            return false;
+        }
         try {
             for (SparseArrayWithTouch<MessageObject> selectedMessagesId : selectedMessagesIds) {
                 for (int j = 0; j < selectedMessagesId.size(); ++j) {
@@ -50875,6 +50881,9 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public boolean isPeerNoForwards() {
+        if (com.exteragram.messenger.ExteraConfig.getUnlockProtectedContent()) {
+            return false;
+        }
         return currentChat != null ?
             getMessagesController().isChatNoForwards(currentChat) :
             getMessagesController().isUserNoForwards(userInfo);

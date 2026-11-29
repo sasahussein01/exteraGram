@@ -4434,7 +4434,7 @@ public class Theme {
                 overrideWallpaper.gradientColor2 = preferences.getInt("selectedGradientColor2", 0);
                 overrideWallpaper.gradientColor3 = preferences.getInt("selectedGradientColor3", 0);
                 overrideWallpaper.rotation = preferences.getInt("selectedGradientRotation", 45);
-                overrideWallpaper.isBlurred = preferences.getBoolean("selectedBackgroundBlurred", false);
+                overrideWallpaper.isBlurred = preferences.getBoolean("selectedBackgroundBlurred", true);
                 overrideWallpaper.isMotion = preferences.getBoolean("selectedBackgroundMotion", false);
                 overrideWallpaper.intensity = preferences.getFloat("selectedIntensity", 0.5f);
                 currentDayTheme.setOverrideWallpaper(overrideWallpaper);
