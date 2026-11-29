@@ -108,6 +108,55 @@ var selectedServiceId by NullableStringPref(null, "selectedServiceId")
 private var selectedServiceHash by IntegerPref(DEFAULT_SERVICE.legacyHash, LEGACY_SELECTED_SERVICE_KEY)
 var selectedRole by StringPref(Suggestions.entries[0].role.name)
 
+const val DESHAGRAM_DEEPSEEK_ID = "deshagram-deepseek"
+const val DESHAGRAM_DEEPSEEK_URL = "https://deepseek-pow.contact-3mh.workers.dev/v1"
+const val DESHAGRAM_FREE_ID = "deshagram-free"
+const val DESHAGRAM_FREE_R1_ID = "deshagram-free-r1"
+const val DESHAGRAM_FREE_URL = "https://api.free.ai/v1"
+
+fun ensureDeshaGramServices(): Service {
+    val services = getServices()
+    var changed = false
+    val existingDeepseek = services.find { it.id == DESHAGRAM_DEEPSEEK_ID }
+    val deepseek = existingDeepseek ?: Service(DESHAGRAM_DEEPSEEK_ID, DESHAGRAM_DEEPSEEK_URL, "deepseek-chat", null).also {
+        services.add(0, it)
+        changed = true
+    }
+    if (services.none { it.id == DESHAGRAM_FREE_ID }) {
+        services.add(Service(DESHAGRAM_FREE_ID, DESHAGRAM_FREE_URL, "qwen3-8b", "free"))
+        changed = true
+    }
+    if (services.none { it.id == DESHAGRAM_FREE_R1_ID }) {
+        services.add(Service(DESHAGRAM_FREE_R1_ID, DESHAGRAM_FREE_URL, "deepseek-r1", "free"))
+        changed = true
+    }
+    if (selectedServiceId.isNullOrEmpty()) {
+        setSelectedServices(services.find { it.id == DESHAGRAM_FREE_ID } ?: deepseek)
+    }
+    if (changed) {
+        saveServices(services)
+    }
+    return deepseek
+}
+
+fun saveDeshaGramToken(token: String): Service {
+    val services = getServices()
+    val existing = services.find { it.id == DESHAGRAM_DEEPSEEK_ID }
+    val service: Service
+    if (existing == null) {
+        service = Service(DESHAGRAM_DEEPSEEK_ID, DESHAGRAM_DEEPSEEK_URL, "deepseek-chat", token)
+        services.add(0, service)
+    } else {
+        existing.url = DESHAGRAM_DEEPSEEK_URL
+        existing.key = token
+        service = existing
+    }
+    saveServices(services)
+    setSelectedServices(service)
+    AiController.getInstance().loadServices()
+    return service
+}
+
 fun getSelectedService(): Service {
     val services = getServices()
     val id = selectedServiceId

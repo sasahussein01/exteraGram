@@ -270,6 +270,10 @@ public class RestBackend implements Backend {
                 .addHeader("HTTP-Referer", "exteragram.app")
                 .addHeader("X-Title", "exteraGram");
 
+        if (endpoint.url().toLowerCase(Locale.ROOT).contains("api.free.ai")) {
+            requestBuilder.addHeader("Origin", "https://free.ai");
+        }
+
         return requestBuilder.post(body).build();
     }
 

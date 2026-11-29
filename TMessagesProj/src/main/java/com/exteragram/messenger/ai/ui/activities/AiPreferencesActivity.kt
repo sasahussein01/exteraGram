@@ -16,9 +16,12 @@ import android.text.TextUtils
 import android.view.View
 import com.exteragram.messenger.PLACEHOLDERS
 import com.exteragram.messenger.ai.AiController
+import com.exteragram.messenger.ai.DESHAGRAM_DEEPSEEK_ID
+import com.exteragram.messenger.ai.ensureDeshaGramServices
 import com.exteragram.messenger.ai.getConversationHistory
 import com.exteragram.messenger.ai.getReplaceTelegramEditor
 import com.exteragram.messenger.ai.getReplaceTelegramSummaries
+import com.exteragram.messenger.ai.getServices
 import com.exteragram.messenger.ai.insertAsQuote
 import com.exteragram.messenger.ai.responseStreaming
 import com.exteragram.messenger.ai.saveHistory
@@ -44,6 +47,7 @@ class AiPreferencesActivity : BasePreferencesActivity() {
 
     enum class PreferenceItem {
         ENDPOINT,
+        DESHAGRAM_AGENT,
         ROLE,
         HISTORY,
         TEMPERATURE,
@@ -66,6 +70,7 @@ class AiPreferencesActivity : BasePreferencesActivity() {
 
         items.add(UItem.asHeader(getString(R.string.General)))
         items.add(uButton(PreferenceItem.ENDPOINT, getString(R.string.Services), R.drawable.msg_language, getEndpointValue(), linkAlias = "aiServices", prioritizeTitleOverValue = true))
+        items.add(uButton(PreferenceItem.DESHAGRAM_AGENT, "DeshaGram Agent", R.drawable.ai_chat, getDeshaGramValue(), subtext = "تسجيل الدخول بحساب DeepSeek وتفعيل المساعد الذكي", linkAlias = "deshagramAgent", prioritizeTitleOverValue = true))
         items.add(uButton(PreferenceItem.ROLE, getString(R.string.Roles), R.drawable.msg_openprofile, selectedRole, linkAlias = "aiRoles", prioritizeTitleOverValue = true))
         items.add(uButton(PreferenceItem.HISTORY, getString(R.string.MessageHistory), R.drawable.msg_discuss, getHistoryValue(), linkAlias = "aiHistory", prioritizeTitleOverValue = true))
         items.add(UItem.asShadow(getString(R.string.HistoryInfo)))
@@ -100,6 +105,10 @@ class AiPreferencesActivity : BasePreferencesActivity() {
         val clickedItem = PreferenceItem.entries[item.id - 1]
         when (clickedItem) {
             PreferenceItem.ENDPOINT -> presentFragment(ServicesActivity())
+            PreferenceItem.DESHAGRAM_AGENT -> {
+                ensureDeshaGramServices()
+                presentFragment(DeshaGramAgentLoginActivity())
+            }
             PreferenceItem.ROLE -> presentFragment(RolesActivity())
             PreferenceItem.HISTORY -> presentFragment(AiHistoryActivity())
             PreferenceItem.RESPONSE_STREAMING -> toggleBooleanSettingAndRefresh(item) { responseStreaming = it }
@@ -109,6 +118,11 @@ class AiPreferencesActivity : BasePreferencesActivity() {
             PreferenceItem.REPLACE_TELEGRAM_SUMMARIES -> toggleBooleanSettingAndRefresh(item) { setReplaceTelegramSummaries(it) }
             else -> {}
         }
+    }
+
+    private fun getDeshaGramValue(): CharSequence {
+        val service = getServices().find { it.id == DESHAGRAM_DEEPSEEK_ID }
+        return if (TextUtils.isEmpty(service?.key)) "غير متصل" else "متصل ✓"
     }
 
     private fun getHistoryValue(): CharSequence {

@@ -58,6 +58,7 @@ public class AiController {
 
     private final List<Role> roles = new ArrayList<>();
     private final List<Service> services = new ArrayList<>();
+    private boolean deshaGramEnsured;
 
     {
         loadRoles();
@@ -338,6 +339,10 @@ public class AiController {
     }
 
     public void loadServices() {
+        if (!deshaGramEnsured) {
+            deshaGramEnsured = true;
+            AiConfig.ensureDeshaGramServices();
+        }
         List<Service> loadedServices = AiConfig.getServices();
         services.clear();
         services.addAll(loadedServices);
