@@ -99,7 +99,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
 
         val column = LinearLayout(context)
         column.orientation = LinearLayout.VERTICAL
-        root.addView(column, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        root.addView(column, FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
 
         scroll = ScrollView(context)
         scroll.isFillViewport = true

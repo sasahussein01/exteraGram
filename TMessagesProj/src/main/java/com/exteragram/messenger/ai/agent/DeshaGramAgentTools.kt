@@ -53,9 +53,22 @@ object DeshaGramAgentTools {
     }
 
     fun resolveDialogId(account: Int, raw: String?): Long? {
-        val input = raw?.trim().orEmpty()
+        var input = raw?.trim().orEmpty()
         if (input.isEmpty()) return null
         val controller = MessagesController.getInstance(account)
+
+        if (input.contains("t.me/")) {
+            val path = input.substringAfter("t.me/").trim('/').substringBefore('/')
+            if (path == "c" && input.contains("/c/")) {
+                val internal = input.substringAfter("/c/", "").substringBefore('/').toLongOrNull()
+                if (internal != null) {
+                    val dialogId = -1000000000000L - internal
+                    if (controller.getInputPeer(dialogId) != null) return dialogId
+                }
+            } else if (path.isNotEmpty()) {
+                input = path
+            }
+        }
 
         if (input.matches(Regex("-?\\d+"))) {
             val id = input.toLongOrNull() ?: return null

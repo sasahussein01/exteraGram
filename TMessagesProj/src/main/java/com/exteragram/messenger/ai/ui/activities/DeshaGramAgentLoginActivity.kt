@@ -70,7 +70,7 @@ class DeshaGramAgentLoginActivity : BaseFragment() {
 
         val scroll = ScrollView(context)
         scroll.isFillViewport = true
-        root.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        root.addView(scroll, FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
 
         val column = LinearLayout(context)
         column.orientation = LinearLayout.VERTICAL
