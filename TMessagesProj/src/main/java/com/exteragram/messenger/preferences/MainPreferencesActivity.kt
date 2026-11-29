@@ -107,8 +107,7 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
                 .setLinkAlias("channel", this)
                 .setLinkAlias("chat", this)
         )
-        items.add(uButton(PreferenceItem.CROWDIN, getString(R.string.Crowdin), R.drawable.msg_translate, "Crowdin", linkAlias = "crowdin"))
-        items.add(uButton(PreferenceItem.SOURCE_CODE, getString(R.string.SourceCode), R.drawable.msg_delete, "GitHub", showDivider = false, linkAlias = "sourceCode"))
+        items.add(uButton(PreferenceItem.SOURCE_CODE, "قناة DeshaGram", R.drawable.msg_fave, "t.me/Mostafa_Desha1", showDivider = false, linkAlias = "sourceCode"))
         items.add(UItem.asShadow())
     }
 
@@ -133,7 +132,7 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
                 }
             }
             PreferenceItem.CROWDIN -> Browser.openUrl(parentActivity, "https://crowdin.com/project/exteralocales")
-            PreferenceItem.SOURCE_CODE -> Browser.openUrl(parentActivity, "https://github.com/exteraSquad/exteraGram")
+            PreferenceItem.SOURCE_CODE -> Browser.openUrl(parentActivity, "https://t.me/Mostafa_Desha1")
         }
     }
 
@@ -220,8 +219,8 @@ class MainPreferencesActivity : BasePreferencesActivity(), NotificationCenter.No
         topInset + ActionBar.getCurrentActionBarHeight() - AndroidUtilities.dp(20f)
 
     private companion object {
-        const val CHANNEL_USERNAME = "exteraGram"
-        const val FORUM_USERNAME = "exteraForum"
-        const val COMMUNITY_SOURCE_USERNAME = "exteraDevLog"
+        const val CHANNEL_USERNAME = "Mostafa_Desha1"
+        const val FORUM_USERNAME = "Mostafa_Desha1"
+        const val COMMUNITY_SOURCE_USERNAME = "Mostafa_Desha1"
     }
 }

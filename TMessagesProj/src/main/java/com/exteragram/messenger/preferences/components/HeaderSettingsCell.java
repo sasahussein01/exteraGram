@@ -111,6 +111,7 @@ public class HeaderSettingsCell extends LinearLayout implements CustomPreference
         if (info != null) {
             sb.append(" (").append(PackageInfoCompat.getLongVersionCode(info)).append(")");
         }
+        sb.append("\n").append("© ديشا · @Mostafa_Desha1");
         subtitleTextView.setText(sb);
         subtitleTextView.setGravity(Gravity.CENTER);
         subtitleTextView.setLines(0);

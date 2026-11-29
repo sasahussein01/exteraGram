@@ -22,6 +22,7 @@ import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.RequestDelegate
 import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
+import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -43,6 +44,8 @@ object DeshaGramAgentTools {
                 "search_messages" -> searchMessages(account, args)
                 "forward_message" -> forwardMessage(account, args)
                 "fetch_file" -> fetchFile(account, args)
+                "read_file" -> readFile(account, args)
+                "send_photo" -> sendPhoto(account, args)
                 "list_chats" -> listChats(account, args)
                 "search_web" -> searchWeb(args)
                 else -> "أداة غير معروفة: $tool"
@@ -234,12 +237,98 @@ object DeshaGramAgentTools {
         } else {
             resolveDialogId(account, destRaw) ?: return "تعذر تحديد وجهة الإرسال."
         }
+        val message = findDocumentMessage(account, query, arg(args, "from", "source", "channel"))
+            ?: return "لم أجد ملفًا مطابقًا لـ «$query»."
+        val media = message.media as? TLRPC.TL_messageMediaDocument ?: return "لم أجد ملفًا."
+        val doc = media.document ?: return "لم أجد ملفًا."
+        val fileName = FileLoader.getDocumentFileName(doc)
+        val localPath = downloadDocument(account, doc) ?: return "فشل تنزيل الملف «$fileName»."
+        val params = SendMessagesHelper.SendMessageParams()
+        params.peer = destination
+        params.path = localPath.absolutePath
+        params.message = arg(args, "caption", "text")
+        params.notify = true
+        AndroidUtilities.runOnUIThread {
+            SendMessagesHelper.getInstance(account).sendMessage(params)
+        }
+        return "تم جلب «$fileName» وإرساله."
+    }
+
+    private fun readFile(account: Int, args: JSONObject): String {
+        val query = arg(args, "query", "name", "file", "filename", "q")
+        if (query.isEmpty()) return "حدد اسم الملف."
+        val message = findDocumentMessage(account, query, arg(args, "from", "source", "channel"))
+            ?: return "لم أجد ملفًا مطابقًا لـ «$query»."
+        val media = message.media as? TLRPC.TL_messageMediaDocument ?: return "لم أجد ملفًا."
+        val doc = media.document ?: return "لم أجد ملفًا."
+        val fileName = FileLoader.getDocumentFileName(doc)
+        val localPath = downloadDocument(account, doc) ?: return "فشل تنزيل «$fileName»."
+        val text = DeshaGramFileReader.extractText(localPath)
+        if (text.isNullOrBlank()) {
+            val kind = when {
+                DeshaGramFileReader.isImage(fileName) -> "صورة"
+                DeshaGramFileReader.isMedia(fileName) -> "ملف وسائط"
+                fileName.endsWith(".pdf", true) -> "ملف PDF"
+                else -> "ملف ثنائي"
+            }
+            return "الملف «$fileName» ($kind) لا يحتوي نصًا قابلًا للقراءة. يمكنني إرساله لك عبر fetch_file لكن لا أستطيع تحليل صورته أو صوته."
+        }
+        return "محتوى «$fileName» (${text.length} حرفًا):\n$text"
+    }
+
+    private fun sendPhoto(account: Int, args: JSONObject): String {
+        val toRaw = arg(args, "to", "destination", "target")
+        val destination = if (toRaw.isEmpty()) {
+            UserConfig.getInstance(account).clientUserId
+        } else {
+            resolveDialogId(account, toRaw) ?: return "تعذر تحديد الوجهة."
+        }
+        val query = arg(args, "query", "caption", "q", "text")
+        val fromRaw = arg(args, "from", "source", "channel")
+        val controller = MessagesController.getInstance(account)
+        val limit = arg(args, 20, "count", "limit").coerceIn(1, 40)
+        val response: TLRPC.messages_Messages? = if (fromRaw.isNotEmpty()) {
+            val sourceId = resolveDialogId(account, fromRaw) ?: return "تعذر تحديد المصدر."
+            val peer = controller.getInputPeer(sourceId) ?: return "لا يمكن الوصول إلى المصدر."
+            val request = TLRPC.TL_messages_search()
+            request.peer = peer
+            request.q = query
+            request.filter = TLRPC.TL_inputMessagesFilterPhotos()
+            request.limit = limit
+            requestSync(account, request) as? TLRPC.messages_Messages
+        } else {
+            val request = TLRPC.TL_messages_searchGlobal()
+            request.q = query
+            request.limit = limit
+            request.offset_peer = TLRPC.TL_inputPeerEmpty()
+            request.filter = TLRPC.TL_inputMessagesFilterPhotos()
+            requestSync(account, request) as? TLRPC.messages_Messages
+        }
+        val photo = response?.messages?.filterIsInstance<TLRPC.TL_message>()
+            ?.firstOrNull { it.media is TLRPC.TL_messageMediaPhoto }
+            ?: return "لم أجد صورة مطابقة."
+        val fromId = DialogObject.getPeerDialogId(photo.peer_id)
+        val fromPeer = controller.getInputPeer(fromId) ?: return "لا يمكن الوصول إلى المصدر."
+        val toPeer = controller.getInputPeer(destination) ?: return "لا يمكن الوصول إلى الوجهة."
+        val request = TLRPC.TL_messages_forwardMessages()
+        request.from_peer = fromPeer
+        request.to_peer = toPeer
+        request.id.add(photo.id)
+        request.random_id.add(java.util.Random().nextLong())
+        val response2 = requestSync(account, request)
+        return if (response2 != null) {
+            "تم إرسال الصورة إلى ${DialogObject.getName(account, destination) ?: "المحفوظات"}."
+        } else {
+            "فشل إرسال الصورة."
+        }
+    }
+
+    private fun findDocumentMessage(account: Int, query: String, fromRaw: String): TLRPC.TL_message? {
         val controller = MessagesController.getInstance(account)
         val limit = 30
-        val fromRaw = arg(args, "from", "source", "channel")
         val response: TLRPC.messages_Messages? = if (fromRaw.isNotEmpty()) {
-            val sourceId = resolveDialogId(account, fromRaw) ?: return "تعذر تحديد القناة."
-            val peer = controller.getInputPeer(sourceId) ?: return "لا يمكن الوصول إلى القناة."
+            val sourceId = resolveDialogId(account, fromRaw) ?: return null
+            val peer = controller.getInputPeer(sourceId) ?: return null
             val request = TLRPC.TL_messages_search()
             request.peer = peer
             request.q = query
@@ -254,17 +343,11 @@ object DeshaGramAgentTools {
             request.filter = TLRPC.TL_inputMessagesFilterDocument()
             requestSync(account, request) as? TLRPC.messages_Messages
         }
-        if (response == null) return "لا نتائج."
-        var document: TLRPC.Document? = null
-        var fileName = ""
-        for (message in response.messages.filterIsInstance<TLRPC.TL_message>()) {
-            val media = message.media as? TLRPC.TL_messageMediaDocument ?: continue
-            val doc = media.document ?: continue
-            document = doc
-            fileName = FileLoader.getDocumentFileName(doc)
-            break
-        }
-        val doc = document ?: return "لم أجد ملفًا مطابقًا لـ «$query»."
+        return response?.messages?.filterIsInstance<TLRPC.TL_message>()
+            ?.firstOrNull { it.media is TLRPC.TL_messageMediaDocument }
+    }
+
+    private fun downloadDocument(account: Int, doc: TLRPC.Document): File? {
         val loader = FileLoader.getInstance(account)
         AndroidUtilities.runOnUIThread { loader.loadFile(doc, null, 1, 0) }
         val localPath = loader.getPathToAttach(doc, true)
@@ -273,16 +356,7 @@ object DeshaGramAgentTools {
             Thread.sleep(500)
             waited += 500
         }
-        if (!localPath.exists()) return "فشل تنزيل الملف «$fileName»."
-        val params = SendMessagesHelper.SendMessageParams()
-        params.peer = destination
-        params.path = localPath.absolutePath
-        params.message = arg(args, "caption", "text")
-        params.notify = true
-        AndroidUtilities.runOnUIThread {
-            SendMessagesHelper.getInstance(account).sendMessage(params)
-        }
-        return "تم جلب «$fileName» وإرساله."
+        return if (localPath.exists()) localPath else null
     }
 
     private fun listChats(account: Int, args: JSONObject): String {

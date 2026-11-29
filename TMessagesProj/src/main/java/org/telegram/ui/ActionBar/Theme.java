@@ -4111,6 +4111,26 @@ public class Theme {
         themes.add(themeInfo);
         themesDict.put("Night", themeInfo);
 
+        themeInfo = new ThemeInfo();
+        themeInfo.name = "DeshaGram Black";
+        themeInfo.assetName = "deshagram_black.attheme";
+        themeInfo.previewBackgroundColor = 0xff000000;
+        themeInfo.previewInColor = 0xff0f0f12;
+        themeInfo.previewOutColor = 0xff15233b;
+        themeInfo.sortIndex = 9;
+        themes.add(themeInfo);
+        themesDict.put("DeshaGram Black", themeInfo);
+
+        themeInfo = new ThemeInfo();
+        themeInfo.name = "DeshaGram Midnight";
+        themeInfo.assetName = "deshagram_midnight.attheme";
+        themeInfo.previewBackgroundColor = 0xff06080f;
+        themeInfo.previewInColor = 0xff10141f;
+        themeInfo.previewOutColor = 0xff1d2a4d;
+        themeInfo.sortIndex = 10;
+        themes.add(themeInfo);
+        themesDict.put("DeshaGram Midnight", themeInfo);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             themeInfo = new ThemeInfo();
             themeInfo.name = "Monet Light";
