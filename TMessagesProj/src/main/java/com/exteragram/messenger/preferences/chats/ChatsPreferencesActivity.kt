@@ -72,6 +72,7 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
         AI,
         CHAT_SETTINGS,
         UNLIMITED_RECENT_STICKERS,
+        KEEP_DELETED_MESSAGES,
         HIDE_REACTIONS,
         DOUBLE_TAP,
         DOUBLE_TAP_ACTION,
@@ -357,6 +358,7 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
 
         items.add(UItem.asHeader(getString(R.string.StickersName)))
         items.add(uCheck(ChatsItem.UNLIMITED_RECENT_STICKERS, getString(R.string.UnlimitedRecentStickers), unlimitedRecentStickers, linkAlias = "unlimitedRecentStickers"))
+        items.add(uCheck(ChatsItem.KEEP_DELETED_MESSAGES, getString(R.string.KeepDeletedMessages), keepDeletedMessages, subtext = getString(R.string.KeepDeletedMessagesInfo), linkAlias = "keepDeletedMessages"))
         hideReactions.fill(items)
         items.add(UItem.asShadow(getString(R.string.HideReactionsInfo)))
 
@@ -441,6 +443,8 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
             ChatsItem.CHAT_SETTINGS -> presentFragment(ThemeActivity(ThemeActivity.THEME_TYPE_BASIC))
             ChatsItem.UNLIMITED_RECENT_STICKERS ->
                 toggleBooleanSettingAndRefresh(item) { unlimitedRecentStickers = it }
+            ChatsItem.KEEP_DELETED_MESSAGES ->
+                toggleBooleanSettingAndRefresh(item) { keepDeletedMessages = it }
             ChatsItem.HIDE_REACTIONS, ChatsItem.CHANNELS, ChatsItem.GROUPS, ChatsItem.PRIVATE_CHATS -> hideReactions.onClick(item)
             ChatsItem.DOUBLE_TAP_ACTION ->
                 showListDialog(item, doubleTapActions, DoubleTapUtils.getDoubleTapIcons(false), getString(R.string.DoubleTapIncoming), doubleTapAction,

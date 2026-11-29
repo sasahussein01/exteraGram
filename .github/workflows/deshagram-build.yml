@@ -1,0 +1,59 @@
+name: Build DeshaGram APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'TMessagesProj/**'
+      - 'gradle.properties'
+      - '.github/workflows/deshagram-build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Write API_KEYS
+        run: |
+          cat > API_KEYS <<'EOF'
+          APP_ID=17349
+          APP_HASH=344583e45741c457fe1862106095a5eb
+          MAPS_V2_API=
+          SIGNING_KEY_STORE_PASSWORD=desha2026gram
+          SIGNING_KEY_ALIAS=deshagram
+          SIGNING_KEY_PASSWORD=desha2026gram
+          EOF
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle*', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Build full ARM64 release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleFullArm64Release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deshagram-apk
+          path: TMessagesProj/build/outputs/apk/**/*.apk
+          if-no-files-found: error
