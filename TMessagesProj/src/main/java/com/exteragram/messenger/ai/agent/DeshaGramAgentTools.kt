@@ -97,6 +97,7 @@ object DeshaGramAgentTools {
         val dialogs = controller.allDialogs
         if (dialogs != null) {
             for (dialog in dialogs) {
+                if (dialog is TLRPC.TL_dialogFolder) continue
                 var dialogId = dialog.id
                 if (dialogId == 0L) dialogId = DialogObject.getPeerDialogId(dialog.peer)
                 if (dialogId == 0L) continue
@@ -292,7 +293,7 @@ object DeshaGramAgentTools {
         var added = 0
         for (dialog in dialogs) {
             if (added >= limit) break
-            if (dialog.isFolder) continue
+            if (dialog.isFolder || dialog is TLRPC.TL_dialogFolder) continue
             var dialogId = dialog.id
             if (dialogId == 0L) dialogId = DialogObject.getPeerDialogId(dialog.peer)
             if (dialogId == 0L) continue
