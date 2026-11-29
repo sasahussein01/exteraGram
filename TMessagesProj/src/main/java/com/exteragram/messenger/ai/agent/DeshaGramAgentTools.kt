@@ -1,0 +1,341 @@
+/*
+ This is the source code of DeshaGram.
+
+ Copyright @DeshaGram, 2026
+*/
+
+package com.exteragram.messenger.ai.agent
+
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.DialogObject
+import org.telegram.messenger.FileLoader
+import org.telegram.messenger.FileLog
+import org.telegram.messenger.MessageObject
+import org.telegram.messenger.MessagesController
+import org.telegram.messenger.SendMessagesHelper
+import org.telegram.tgnet.ConnectionsManager
+import org.telegram.tgnet.RequestDelegate
+import org.telegram.tgnet.TLObject
+import org.telegram.tgnet.TLRPC
+import java.net.URLEncoder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+object DeshaGramAgentTools {
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val messageCache = HashMap<Long, MessageObject>()
+
+    fun execute(account: Int, tool: String, args: JSONObject): String {
+        return try {
+            when (tool) {
+                "send_message" -> sendMessage(account, args)
+                "read_chat" -> readChat(account, args)
+                "search_messages" -> searchMessages(account, args)
+                "forward_message" -> forwardMessage(account, args)
+                "fetch_file" -> fetchFile(account, args)
+                "list_chats" -> listChats(account, args)
+                "search_web" -> searchWeb(args)
+                else -> "أداة غير معروفة: $tool"
+            }
+        } catch (e: Exception) {
+            FileLog.e(e)
+            "فشل تنفيذ الأداة $tool: ${e.message}"
+        }
+    }
+
+    fun resolveDialogId(account: Int, raw: String?): Long? {
+        val input = raw?.trim().orEmpty()
+        if (input.isEmpty()) return null
+        val controller = MessagesController.getInstance(account)
+
+        if (input.matches(Regex("-?\\d+"))) {
+            val id = input.toLongOrNull() ?: return null
+            return if (controller.getInputPeer(id) != null) id else null
+        }
+
+        val username = input.removePrefix("@")
+        if (username.isNotEmpty() && !username.contains(" ")) {
+            controller.getUser(username)?.let { return it.id }
+            val request = TLRPC.TL_contacts_resolveUsername()
+            request.username = username
+            val response = requestSync(account, request)
+            if (response is TLRPC.TL_contacts_resolvedPeer) {
+                val peerId = DialogObject.getPeerDialogId(response.peer)
+                if (peerId != 0L) return peerId
+            }
+        }
+
+        val lower = input.lowercase()
+        val dialogs = controller.allDialogs
+        if (dialogs != null) {
+            for (dialog in dialogs) {
+                val dialogId = DialogObject.getPeerDialogId(dialog.peer)
+                val title = DialogObject.getName(account, dialogId) ?: continue
+                if (title.lowercase().contains(lower)) {
+                    return dialogId
+                }
+            }
+        }
+        return null
+    }
+
+    private fun sendMessage(account: Int, args: JSONObject): String {
+        val target = args.optString("chat")
+        val text = args.optString("text")
+        if (text.isEmpty()) return "النص فارغ."
+        val dialogId = resolveDialogId(account, target) ?: return "تعذر تحديد المحادثة: $target"
+        val params = SendMessagesHelper.SendMessageParams()
+        params.peer = dialogId
+        params.message = text
+        params.notify = true
+        val replyTo = args.optInt("reply_to", 0)
+        if (replyTo != 0) {
+            params.replyToMsg = messageCache[dialogIdKey(dialogId, replyTo)]
+        }
+        AndroidUtilities.runOnUIThread {
+            SendMessagesHelper.getInstance(account).sendMessage(params)
+        }
+        val title = DialogObject.getName(account, dialogId) ?: dialogId.toString()
+        return "تم إرسال الرسالة إلى $title."
+    }
+
+    private fun readChat(account: Int, args: JSONObject): String {
+        val target = args.optString("chat")
+        val dialogId = resolveDialogId(account, target) ?: return "تعذر تحديد المحادثة: $target"
+        val count = args.optInt("count", 15).coerceIn(1, 40)
+        val controller = MessagesController.getInstance(account)
+        val peer = controller.getInputPeer(dialogId) ?: return "لا يمكن الوصول إلى المحادثة."
+        val request = TLRPC.TL_messages_getHistory()
+        request.peer = peer
+        request.limit = count
+        val response = requestSync(account, request) as? TLRPC.messages_Messages
+            ?: return "لم يصل أي تاريخ لهذه المحادثة."
+        val builder = StringBuilder()
+        val title = DialogObject.getName(account, dialogId) ?: dialogId.toString()
+        builder.append("آخر ${response.messages.size} رسالة في «$title»:\n")
+        val ordered = response.messages.filterIsInstance<TLRPC.TL_message>().sortedBy { it.id }
+        for (message in ordered) {
+            val messageObject = MessageObject(account, message, false, false)
+            messageCache[dialogIdKey(dialogId, message.id)] = messageObject
+            builder.append("#")
+                .append(message.id)
+                .append(if (message.out) " (أنا)" else "")
+                .append(": ")
+                .append(describeMessage(message))
+                .append('\n')
+        }
+        if (ordered.isEmpty()) builder.append("(لا رسائل نصية)")
+        return builder.toString()
+    }
+
+    private fun searchMessages(account: Int, args: JSONObject): String {
+        val query = args.optString("query").ifEmpty { return "حدد نص البحث." }
+        val scope = args.optString("chat")
+        val controller = MessagesController.getInstance(account)
+        val limit = args.optInt("count", 20).coerceIn(1, 40)
+        val response: TLRPC.messages_Messages? = if (scope.isNotEmpty()) {
+            val dialogId = resolveDialogId(account, scope) ?: return "تعذر تحديد المحادثة: $scope"
+            val peer = controller.getInputPeer(dialogId) ?: return "لا يمكن الوصول إلى المحادثة."
+            val request = TLRPC.TL_messages_search()
+            request.peer = peer
+            request.q = query
+            request.filter = TLRPC.TL_inputMessagesFilterEmpty()
+            request.limit = limit
+            requestSync(account, request) as? TLRPC.messages_Messages
+        } else {
+            val request = TLRPC.TL_messages_searchGlobal()
+            request.q = query
+            request.limit = limit
+            request.offset_peer = TLRPC.TL_inputPeerEmpty()
+            request.filter = TLRPC.TL_inputMessagesFilterEmpty()
+            requestSync(account, request) as? TLRPC.messages_Messages
+        }
+        if (response == null) return "لا نتائج."
+        val builder = StringBuilder()
+        var found = 0
+        for (message in response.messages.filterIsInstance<TLRPC.TL_message>()) {
+            val peerId = DialogObject.getPeerDialogId(message.peer_id)
+            val messageObject = MessageObject(account, message, false, false)
+            messageCache[dialogIdKey(peerId, message.id)] = messageObject
+            val chatName = DialogObject.getName(account, peerId) ?: peerId.toString()
+            builder.append("[").append(chatName).append(" | chat=").append(peerId)
+                .append(" | msg=").append(message.id).append("] ")
+                .append(describeMessage(message)).append('\n')
+            found++
+        }
+        if (found == 0) return "لا نتائج لـ «$query»."
+        return builder.toString()
+    }
+
+    private fun forwardMessage(account: Int, args: JSONObject): String {
+        val toId = resolveDialogId(account, args.optString("to")) ?: return "تعذر تحديد الوجهة."
+        val fromId = resolveDialogId(account, args.optString("from")) ?: return "تعذر تحديد المصدر."
+        val ids = ArrayList<Int>()
+        val array = args.optJSONArray("message_ids")
+        if (array != null) {
+            for (i in 0 until array.length()) ids.add(array.optInt(i))
+        } else if (args.has("message_id")) {
+            ids.add(args.optInt("message_id"))
+        }
+        if (ids.isEmpty()) return "حدد معرف الرسالة (message_id)."
+        val controller = MessagesController.getInstance(account)
+        val fromPeer = controller.getInputPeer(fromId) ?: return "لا يمكن الوصول إلى المصدر."
+        val toPeer = controller.getInputPeer(toId) ?: return "لا يمكن الوصول إلى الوجهة."
+        val request = TLRPC.TL_messages_forwardMessages()
+        request.from_peer = fromPeer
+        request.to_peer = toPeer
+        val random = java.util.Random()
+        for (id in ids) {
+            request.id.add(id)
+            request.random_id.add(random.nextLong())
+        }
+        val response = requestSync(account, request)
+        return if (response != null) "تم توجيه ${ids.size} رسالة." else "فشل التوجيه."
+    }
+
+    private fun fetchFile(account: Int, args: JSONObject): String {
+        val query = args.optString("query").ifEmpty { return "حدد اسم الملف." }
+        val destination = resolveDialogId(account, args.optString("to")) ?: return "تعذر تحديد وجهة الإرسال."
+        val controller = MessagesController.getInstance(account)
+        val limit = 30
+        val response: TLRPC.messages_Messages? = if (args.has("from")) {
+            val sourceId = resolveDialogId(account, args.optString("from")) ?: return "تعذر تحديد القناة."
+            val peer = controller.getInputPeer(sourceId) ?: return "لا يمكن الوصول إلى القناة."
+            val request = TLRPC.TL_messages_search()
+            request.peer = peer
+            request.q = query
+            request.filter = TLRPC.TL_inputMessagesFilterDocument()
+            request.limit = limit
+            requestSync(account, request) as? TLRPC.messages_Messages
+        } else {
+            val request = TLRPC.TL_messages_searchGlobal()
+            request.q = query
+            request.limit = limit
+            request.offset_peer = TLRPC.TL_inputPeerEmpty()
+            request.filter = TLRPC.TL_inputMessagesFilterDocument()
+            requestSync(account, request) as? TLRPC.messages_Messages
+        }
+        if (response == null) return "لا نتائج."
+        var document: TLRPC.Document? = null
+        var fileName = ""
+        for (message in response.messages.filterIsInstance<TLRPC.TL_message>()) {
+            val media = message.media as? TLRPC.TL_messageMediaDocument ?: continue
+            val doc = media.document ?: continue
+            document = doc
+            fileName = FileLoader.getDocumentFileName(doc)
+            break
+        }
+        val doc = document ?: return "لم أجد ملفًا مطابقًا لـ «$query»."
+        val loader = FileLoader.getInstance(account)
+        AndroidUtilities.runOnUIThread { loader.loadFile(doc, null, 1, 0) }
+        val localPath = loader.getPathToAttach(doc, true)
+        var waited = 0
+        while (!localPath.exists() && waited < 180_000) {
+            Thread.sleep(500)
+            waited += 500
+        }
+        if (!localPath.exists()) return "فشل تنزيل الملف «$fileName»."
+        val params = SendMessagesHelper.SendMessageParams()
+        params.peer = destination
+        params.path = localPath.absolutePath
+        params.message = args.optString("caption")
+        params.notify = true
+        AndroidUtilities.runOnUIThread {
+            SendMessagesHelper.getInstance(account).sendMessage(params)
+        }
+        return "تم جلب «$fileName» وإرساله."
+    }
+
+    private fun listChats(account: Int, args: JSONObject): String {
+        val controller = MessagesController.getInstance(account)
+        val dialogs = controller.allDialogs ?: return "قائمة المحادثات غير متاحة بعد."
+        val limit = args.optInt("count", 25).coerceIn(1, 50)
+        val builder = StringBuilder()
+        var added = 0
+        for (dialog in dialogs) {
+            if (added >= limit) break
+            val dialogId = DialogObject.getPeerDialogId(dialog.peer)
+            val title = DialogObject.getName(account, dialogId) ?: continue
+            val type = when {
+                DialogObject.isUserDialog(dialogId) -> "مستخدم"
+                DialogObject.isChatDialog(dialogId) -> "مجموعة/قناة"
+                else -> "أخرى"
+            }
+            builder.append("- ").append(title).append(" | ").append(type)
+                .append(" | id=").append(dialogId).append('\n')
+            added++
+        }
+        return if (added == 0) "لا محادثات." else builder.toString()
+    }
+
+    private fun searchWeb(args: JSONObject): String {
+        val query = args.optString("query").ifEmpty { return "حدد نص البحث." }
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val request = Request.Builder()
+            .url("https://html.duckduckgo.com/html/?q=$encoded")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36")
+            .build()
+        http.newCall(request).execute().use { response ->
+            val html = response.body?.string().orEmpty()
+            if (html.isEmpty()) return "لا نتائج."
+            val results = ArrayList<String>()
+            val linkRegex = Regex("class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+            val snippetRegex = Regex("class=\"result__snippet\"[^>]*>(.*?)</(?:a|td|div)>", RegexOption.DOT_MATCHES_ALL)
+            val links = linkRegex.findAll(html).toList()
+            val snippets = snippetRegex.findAll(html).toList()
+            for (i in 0 until minOf(links.size, 5)) {
+                var url = links[i].groupValues[1]
+                val uddg = url.substringAfter("uddg=", "")
+                if (uddg.isNotEmpty()) url = java.net.URLDecoder.decode(uddg.substringBefore("&"), "UTF-8")
+                val title = links[i].groupValues[2].replace(Regex("<[^>]+>"), "").trim()
+                val snippet = snippets.getOrNull(i)?.groupValues?.get(1)
+                    ?.replace(Regex("<[^>]+>"), "")?.trim().orEmpty()
+                results.add("${i + 1}) $title\n$url\n$snippet")
+            }
+            return if (results.isEmpty()) "لا نتائج لـ «$query»." else results.joinToString("\n\n")
+        }
+    }
+
+    private fun describeMessage(message: TLRPC.TL_message): String {
+        val text = message.message.orEmpty()
+        val media = message.media
+        val suffix = when {
+            media is TLRPC.TL_messageMediaDocument && media.document != null ->
+                "\n[ملف: ${FileLoader.getDocumentFileName(media.document)}]"
+            media is TLRPC.TL_messageMediaPhoto -> "\n[صورة]"
+            media is TLRPC.TL_messageMediaGeo || media is TLRPC.TL_messageMediaGeoLive -> "\n[موقع]"
+            else -> ""
+        }
+        return if (text.isEmpty() && suffix.isEmpty()) "[رسالة بدون نص]" else text + suffix
+    }
+
+    private fun dialogIdKey(dialogId: Long, messageId: Int): Long =
+        dialogId * 1_000_000L + messageId
+
+    private fun requestSync(account: Int, request: TLObject): Any? {
+        val latch = CountDownLatch(1)
+        val result = arrayOfNulls<Any>(1)
+        ConnectionsManager.getInstance(account).sendRequest(request, object : RequestDelegate {
+            override fun run(response: TLObject?, error: TLRPC.TL_error?) {
+                if (error != null) {
+                    FileLog.e("DeshaGramAgent TL error: " + error.text)
+                }
+                result[0] = response
+                latch.countDown()
+            }
+        })
+        if (!latch.await(30, TimeUnit.SECONDS)) {
+            return null
+        }
+        return result[0]
+    }
+}
