@@ -109,8 +109,8 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         actionBar.addView(
             avatarContainer, 0,
             LayoutHelper.createFrame(
-                LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT,
-                Gravity.TOP or Gravity.LEFT, ChatHeaderUiHelper.getAvatarContainerLeftMargin(false), 0, 52, 0
+                LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT.toFloat(),
+                Gravity.TOP or Gravity.LEFT, ChatHeaderUiHelper.getAvatarContainerLeftMargin(false).toFloat(), 0f, 52f, 0f
             )
         )
 
@@ -407,6 +407,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         message.textSize = 16f
         message.setTextColor(color(if (fromUser) Theme.key_chat_messageTextOut else Theme.key_chat_messageTextIn))
         message.setLineSpacing(dp(3).toFloat(), 1f)
+        message.maxWidth = (AndroidUtilities.displaySize.x * 0.80f).toInt()
         bubble.addView(message, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -425,7 +426,6 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             leftMargin = dp(12)
         })
 
-        bubble.maxWidth = (AndroidUtilities.displaySize.x * 0.80f).toInt()
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
