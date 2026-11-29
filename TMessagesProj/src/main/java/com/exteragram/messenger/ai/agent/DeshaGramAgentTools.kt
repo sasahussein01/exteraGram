@@ -17,6 +17,7 @@ import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.SendMessagesHelper
+import org.telegram.messenger.UserConfig
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.RequestDelegate
 import org.telegram.tgnet.TLObject
@@ -62,12 +63,17 @@ object DeshaGramAgentTools {
             if (path == "c" && input.contains("/c/")) {
                 val internal = input.substringAfter("/c/", "").substringBefore('/').toLongOrNull()
                 if (internal != null) {
-                    val dialogId = -1000000000000L - internal
+                    val dialogId = -internal
                     if (controller.getInputPeer(dialogId) != null) return dialogId
                 }
             } else if (path.isNotEmpty()) {
                 input = path
             }
+        }
+
+        val selfId = UserConfig.getInstance(account).clientUserId
+        if (selfId != 0L && input.lowercase() in arrayOf("me", "self", "saved", "أنا", "نفسي", "المحفوظة", "المحفوظات")) {
+            return selfId
         }
 
         if (input.matches(Regex("-?\\d+"))) {
@@ -91,7 +97,9 @@ object DeshaGramAgentTools {
         val dialogs = controller.allDialogs
         if (dialogs != null) {
             for (dialog in dialogs) {
-                val dialogId = DialogObject.getPeerDialogId(dialog.peer)
+                var dialogId = dialog.id
+                if (dialogId == 0L) dialogId = DialogObject.getPeerDialogId(dialog.peer)
+                if (dialogId == 0L) continue
                 val title = DialogObject.getName(account, dialogId) ?: continue
                 if (title.lowercase().contains(lower)) {
                     return dialogId
@@ -102,8 +110,8 @@ object DeshaGramAgentTools {
     }
 
     private fun sendMessage(account: Int, args: JSONObject): String {
-        val target = args.optString("chat")
-        val text = args.optString("text")
+        val target = arg(args, "chat", "to", "peer", "target")
+        val text = arg(args, "text", "message", "content")
         if (text.isEmpty()) return "النص فارغ."
         val dialogId = resolveDialogId(account, target) ?: return "تعذر تحديد المحادثة: $target"
         val params = SendMessagesHelper.SendMessageParams()
@@ -122,9 +130,9 @@ object DeshaGramAgentTools {
     }
 
     private fun readChat(account: Int, args: JSONObject): String {
-        val target = args.optString("chat")
+        val target = arg(args, "chat", "peer", "target", "chat_id")
         val dialogId = resolveDialogId(account, target) ?: return "تعذر تحديد المحادثة: $target"
-        val count = args.optInt("count", 15).coerceIn(1, 40)
+        val count = arg(args, 15, "count", "limit").coerceIn(1, 40)
         val controller = MessagesController.getInstance(account)
         val peer = controller.getInputPeer(dialogId) ?: return "لا يمكن الوصول إلى المحادثة."
         val request = TLRPC.TL_messages_getHistory()
@@ -151,10 +159,11 @@ object DeshaGramAgentTools {
     }
 
     private fun searchMessages(account: Int, args: JSONObject): String {
-        val query = args.optString("query").ifEmpty { return "حدد نص البحث." }
-        val scope = args.optString("chat")
+        val query = arg(args, "query", "q", "text", "keyword", "term")
+        if (query.isEmpty()) return "حدد نص البحث."
+        val scope = arg(args, "chat", "peer", "channel", "in")
         val controller = MessagesController.getInstance(account)
-        val limit = args.optInt("count", 20).coerceIn(1, 40)
+        val limit = arg(args, 20, "count", "limit").coerceIn(1, 40)
         val response: TLRPC.messages_Messages? = if (scope.isNotEmpty()) {
             val dialogId = resolveDialogId(account, scope) ?: return "تعذر تحديد المحادثة: $scope"
             val peer = controller.getInputPeer(dialogId) ?: return "لا يمكن الوصول إلى المحادثة."
@@ -190,8 +199,8 @@ object DeshaGramAgentTools {
     }
 
     private fun forwardMessage(account: Int, args: JSONObject): String {
-        val toId = resolveDialogId(account, args.optString("to")) ?: return "تعذر تحديد الوجهة."
-        val fromId = resolveDialogId(account, args.optString("from")) ?: return "تعذر تحديد المصدر."
+        val toId = resolveDialogId(account, arg(args, "to", "target", "destination")) ?: return "تعذر تحديد الوجهة."
+        val fromId = resolveDialogId(account, arg(args, "from", "source")) ?: return "تعذر تحديد المصدر."
         val ids = ArrayList<Int>()
         val array = args.optJSONArray("message_ids")
         if (array != null) {
@@ -216,12 +225,19 @@ object DeshaGramAgentTools {
     }
 
     private fun fetchFile(account: Int, args: JSONObject): String {
-        val query = args.optString("query").ifEmpty { return "حدد اسم الملف." }
-        val destination = resolveDialogId(account, args.optString("to")) ?: return "تعذر تحديد وجهة الإرسال."
+        val query = arg(args, "query", "name", "file", "filename", "q")
+        if (query.isEmpty()) return "حدد اسم الملف."
+        val destRaw = arg(args, "to", "destination")
+        val destination = if (destRaw.isEmpty()) {
+            UserConfig.getInstance(account).clientUserId
+        } else {
+            resolveDialogId(account, destRaw) ?: return "تعذر تحديد وجهة الإرسال."
+        }
         val controller = MessagesController.getInstance(account)
         val limit = 30
-        val response: TLRPC.messages_Messages? = if (args.has("from")) {
-            val sourceId = resolveDialogId(account, args.optString("from")) ?: return "تعذر تحديد القناة."
+        val fromRaw = arg(args, "from", "source", "channel")
+        val response: TLRPC.messages_Messages? = if (fromRaw.isNotEmpty()) {
+            val sourceId = resolveDialogId(account, fromRaw) ?: return "تعذر تحديد القناة."
             val peer = controller.getInputPeer(sourceId) ?: return "لا يمكن الوصول إلى القناة."
             val request = TLRPC.TL_messages_search()
             request.peer = peer
@@ -260,7 +276,7 @@ object DeshaGramAgentTools {
         val params = SendMessagesHelper.SendMessageParams()
         params.peer = destination
         params.path = localPath.absolutePath
-        params.message = args.optString("caption")
+        params.message = arg(args, "caption", "text")
         params.notify = true
         AndroidUtilities.runOnUIThread {
             SendMessagesHelper.getInstance(account).sendMessage(params)
@@ -271,27 +287,53 @@ object DeshaGramAgentTools {
     private fun listChats(account: Int, args: JSONObject): String {
         val controller = MessagesController.getInstance(account)
         val dialogs = controller.allDialogs ?: return "قائمة المحادثات غير متاحة بعد."
-        val limit = args.optInt("count", 25).coerceIn(1, 50)
+        val limit = arg(args, 25, "count", "limit").coerceIn(1, 50)
         val builder = StringBuilder()
         var added = 0
         for (dialog in dialogs) {
             if (added >= limit) break
-            val dialogId = DialogObject.getPeerDialogId(dialog.peer)
-            val title = DialogObject.getName(account, dialogId) ?: continue
+            if (dialog.isFolder) continue
+            var dialogId = dialog.id
+            if (dialogId == 0L) dialogId = DialogObject.getPeerDialogId(dialog.peer)
+            if (dialogId == 0L) continue
+            val name = DialogObject.getName(account, dialogId)
+            val title = if (name.isNullOrBlank()) dialogId.toString() else name
             val type = when {
                 DialogObject.isUserDialog(dialogId) -> "مستخدم"
                 DialogObject.isChatDialog(dialogId) -> "مجموعة/قناة"
                 else -> "أخرى"
             }
-            builder.append("- ").append(title).append(" | ").append(type)
-                .append(" | id=").append(dialogId).append('\n')
+            val username = if (dialogId > 0) {
+                controller.getUser(dialogId)?.username
+            } else {
+                controller.getChat(-dialogId)?.username
+            }
+            builder.append("- ").append(title)
+            if (!username.isNullOrEmpty()) builder.append(" (@").append(username).append(")")
+            builder.append(" | ").append(type).append(" | id=").append(dialogId).append('\n')
             added++
         }
-        return if (added == 0) "لا محادثات." else builder.toString()
+        return if (added == 0) "قائمة المحادثات لم تُحمَّل بعد — أعد المحاولة بعد لحظات." else builder.toString()
+    }
+
+    private fun arg(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj.optString(key, "")
+            if (value.isNotEmpty()) return value
+        }
+        return ""
+    }
+
+    private fun arg(obj: JSONObject, def: Int, vararg keys: String): Int {
+        for (key in keys) {
+            if (obj.has(key)) return obj.optInt(key, def)
+        }
+        return def
     }
 
     private fun searchWeb(args: JSONObject): String {
-        val query = args.optString("query").ifEmpty { return "حدد نص البحث." }
+        val query = arg(args, "query", "q", "text", "term")
+        if (query.isEmpty()) return "حدد نص البحث."
         val encoded = URLEncoder.encode(query, "UTF-8")
         val request = Request.Builder()
             .url("https://html.duckduckgo.com/html/?q=$encoded")

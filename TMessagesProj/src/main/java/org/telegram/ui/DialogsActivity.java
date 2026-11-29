@@ -108,6 +108,8 @@ import com.exteragram.messenger.utils.folders.FolderCounters;
 import com.exteragram.messenger.drawer.MainMenuHelper;
 import com.exteragram.messenger.components.TranslateBeforeSendWrapper;
 import com.exteragram.messenger.utils.AppUtils;
+import com.exteragram.messenger.utils.ui.FabUiHelper;
+import com.exteragram.messenger.ai.agent.DeshaGramAgentChatActivity;
 import com.exteragram.messenger.utils.ui.AccountsUiHelper;
 import com.exteragram.messenger.utils.ui.tabs.HideOnScrollTracker;
 import com.exteragram.messenger.utils.ui.tabs.MainTabsUiHelper;
@@ -539,6 +541,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean canShowStoryHint;
     private boolean storyHintShown;
     private FragmentFloatingButton floatingButton3;
+    private FragmentFloatingButton floatingButtonAi;
     private FragmentFloatingButton floatingButtonStories;
     private ButtonWithCounterView addChatsToCommunityButton;
     private ChatActivityFadeView communityBottomFadeView;
@@ -4925,6 +4928,23 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         floatingButtonStories.setImageResource(R.drawable.outline_fab_story_24);
         floatingButtonStories.setOnClickListener(v -> openStoriesRecorder());
         contentView.addView(floatingButtonStories, FragmentFloatingButton.createSubButtonLayoutParams());
+
+        if (!isArchive() && initialDialogsType == DIALOGS_TYPE_DEFAULT) {
+            floatingButtonAi = new FragmentFloatingButton(context, resourceProvider, true);
+            floatingButtonAi.setContentDescription("DeshaGram AI");
+            floatingButtonAi.setImageResource(R.drawable.ai_chat);
+            floatingButtonAi.setOnClickListener(v -> {
+                if (MessagesController.getInstance(currentAccount).isFrozen()) {
+                    AccountFrozenAlert.show(currentAccount);
+                    return;
+                }
+                presentFragment(new DeshaGramAgentChatActivity());
+            });
+            contentView.addView(floatingButtonAi, LayoutHelper.createFrame(
+                    FabUiHelper.getFabSizeDp(), FabUiHelper.getFabSizeDp(),
+                    (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM,
+                    20, 0, 20, FabUiHelper.getSubFabBottomMarginDp()));
+        }
 
         floatingButton3 = new FragmentFloatingButton(context, resourceProvider);
         contentView.addView(floatingButton3, FragmentFloatingButton.createDefaultLayoutParams());
@@ -9317,6 +9337,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (floatingButton3 != null) {
             floatingButton3.setButtonVisible(isVisible, animated);
         }
+        if (floatingButtonAi != null) {
+            floatingButtonAi.setButtonVisible(isVisible, animated);
+        }
         if (floatingButtonStories != null) {
             boolean storiesVisible = isVisible && !ExteraConfig.getHideStories();
             floatingButtonStories.setButtonVisible(storiesVisible, animated);
@@ -9338,6 +9361,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (floatingButton3 != null) {
             floatingButton3.setTranslationY(baseTranslationY);
+        }
+        if (floatingButtonAi != null) {
+            final int aiOffset = floatingButtonStories != null && !ExteraConfig.getHideStories() ? dp(104) : dp(52);
+            floatingButtonAi.setTranslationY(baseTranslationY - aiOffset);
         }
         if (floatingButtonStories != null) {
             floatingButtonStories.setTranslationY(baseTranslationY - dp(52));
