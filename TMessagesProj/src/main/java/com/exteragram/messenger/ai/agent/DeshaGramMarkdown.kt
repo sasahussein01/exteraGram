@@ -16,6 +16,7 @@ import android.text.style.TypefaceSpan
 import android.text.style.URLSpan
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -367,9 +368,9 @@ object DeshaGramMarkdown {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
         }
-        hScroll.addView(codeView, HorizontalScrollView.LayoutParams(
-            HorizontalScrollView.LayoutParams.WRAP_CONTENT,
-            HorizontalScrollView.LayoutParams.WRAP_CONTENT
+        hScroll.addView(codeView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
         ))
         card.addView(hScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
