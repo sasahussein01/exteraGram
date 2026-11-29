@@ -40,7 +40,7 @@ jobs:
         run: |
           cat > API_KEYS <<'EOF'
           APP_ID=17349
-          APP_HASH=344583e45741c457fe1862106095a5eb
+          APP_HASH="344583e45741c457fe1862106095a5eb"
           MAPS_V2_API=
           SIGNING_KEY_STORE_PASSWORD=desha2026gram
           SIGNING_KEY_ALIAS=deshagram
