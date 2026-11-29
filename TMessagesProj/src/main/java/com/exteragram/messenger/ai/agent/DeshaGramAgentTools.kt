@@ -64,7 +64,7 @@ object DeshaGramAgentTools {
 
         val username = input.removePrefix("@")
         if (username.isNotEmpty() && !username.contains(" ")) {
-            controller.getUser(username)?.let { return it.id }
+            controller.getUser(username)?.let { return it.id.toLong() }
             val request = TLRPC.TL_contacts_resolveUsername()
             request.username = username
             val response = requestSync(account, request)
