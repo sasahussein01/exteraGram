@@ -8,6 +8,8 @@ package com.exteragram.messenger.ai.agent
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -119,7 +121,7 @@ object DeshaGramPalette {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) })
         dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawable(android.graphics.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             dialog.window?.setLayout(
                 (AndroidUtilities.displaySize.x * 0.88f).toInt(),
                 LinearLayout.LayoutParams.WRAP_CONTENT
