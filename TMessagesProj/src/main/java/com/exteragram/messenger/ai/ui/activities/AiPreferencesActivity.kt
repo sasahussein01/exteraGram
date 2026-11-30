@@ -17,6 +17,7 @@ import android.view.View
 import com.exteragram.messenger.PLACEHOLDERS
 import com.exteragram.messenger.ai.AiController
 import com.exteragram.messenger.ai.agent.DeshaGramAgentChatActivity
+import com.exteragram.messenger.ai.agent.DeshaGramVipActivity
 import com.exteragram.messenger.ai.ensureDeshaGramServices
 import com.exteragram.messenger.ai.getConversationHistory
 import com.exteragram.messenger.ai.getReplaceTelegramEditor
@@ -54,7 +55,8 @@ class AiPreferencesActivity : BasePreferencesActivity() {
         SHOW_RESPONSE_ONLY,
         INSERT_AS_QUOTE,
         REPLACE_TELEGRAM_EDITOR,
-        REPLACE_TELEGRAM_SUMMARIES;
+        REPLACE_TELEGRAM_SUMMARIES,
+        VIP;
 
         val id: Int = ordinal + 1
     }
@@ -70,6 +72,7 @@ class AiPreferencesActivity : BasePreferencesActivity() {
         items.add(UItem.asHeader(getString(R.string.General)))
         items.add(uButton(PreferenceItem.ENDPOINT, getString(R.string.Services), R.drawable.msg_language, getEndpointValue(), linkAlias = "aiServices", prioritizeTitleOverValue = true))
         items.add(uButton(PreferenceItem.DESHAGRAM_AGENT, "DeshaGram AI", R.drawable.ai_chat, "محادثة", subtext = "أرسل، ارد، ابحث، وجّه واجلب الملفات — بأوامر عربية طبيعية", linkAlias = "deshagramAgent", prioritizeTitleOverValue = true))
+        items.add(uButton(PreferenceItem.VIP, "DeshaGram VIP", R.drawable.filled_crown_on, "عضوية", subtext = "نماذج أسرع، تحليل ملفات، ثيمات حصرية ودعم مباشر", linkAlias = "deshagramVip", prioritizeTitleOverValue = true))
         items.add(uButton(PreferenceItem.ROLE, getString(R.string.Roles), R.drawable.msg_openprofile, selectedRole, linkAlias = "aiRoles", prioritizeTitleOverValue = true))
         items.add(uButton(PreferenceItem.HISTORY, getString(R.string.MessageHistory), R.drawable.msg_discuss, getHistoryValue(), linkAlias = "aiHistory", prioritizeTitleOverValue = true))
         items.add(UItem.asShadow(getString(R.string.HistoryInfo)))
@@ -108,6 +111,7 @@ class AiPreferencesActivity : BasePreferencesActivity() {
                 ensureDeshaGramServices()
                 presentFragment(DeshaGramAgentChatActivity())
             }
+            PreferenceItem.VIP -> presentFragment(DeshaGramVipActivity())
             PreferenceItem.ROLE -> presentFragment(RolesActivity())
             PreferenceItem.HISTORY -> presentFragment(AiHistoryActivity())
             PreferenceItem.RESPONSE_STREAMING -> toggleBooleanSettingAndRefresh(item) { responseStreaming = it }

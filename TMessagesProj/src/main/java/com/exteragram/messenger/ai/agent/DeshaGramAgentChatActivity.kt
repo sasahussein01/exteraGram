@@ -12,12 +12,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -28,7 +31,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import com.exteragram.messenger.ai.DESHAGRAM_DEEPSEEK_ID
 import com.exteragram.messenger.ai.DESHAGRAM_FREE_ID
 import com.exteragram.messenger.ai.DESHAGRAM_FREE_R1_ID
@@ -46,6 +48,7 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
+import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.ChatAvatarContainer
@@ -72,21 +75,19 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             3. search_messages {"query":"نص البحث", "chat":"اختياري"} — بحث في الرسائل.
             4. send_message {"chat":"<الوجهة>", "text":"<النص>", "reply_to":اختياري} — إرسال رسالة.
             5. forward_message {"to":"<الوجهة>", "from":"<المصدر>", "message_id":123} — توجيه رسالة.
-            6. fetch_file {"query":"اسم الملف", "from":"اختياري", "to":"اختياري", "caption":"اختياري"} — تنزيل ملف وإرساله (إن حُذفت to يُرسل إلى المحفوظات).
-            7. read_file {"query":"اسم الملف", "from":"اختياري"} — تنزيل ملف نصي أو docx وقراءة محتواه وتحليله.
-            8. send_photo {"query":"وصف اختياري", "from":"اختياري", "to":"اختياري"} — جلب صورة من محادثة/قناة وإرسالها.
+            6. fetch_file {"query":"اسم الملف", "from":"اختياري", "to":"اختياري", "caption":"اختياري"} — تنزيل ملف وإرساله.
+            7. read_file {"query":"اسم الملف", "from":"اختياري"} — تنزيل ملف نصي/docx وقراءة محتواه وتحليله.
+            8. send_photo {"query":"وصف اختياري", "from":"اختياري", "to":"اختياري"} — جلب صورة وإرسالها.
             9. search_web {"query":"..."} — بحث في الويب.
             ملاحظة: إذا أرفق المستخدم ملفًا فسيظهر محتواه النصي أسفل رسالته مباشرة — حلّله فورًا دون أداة.
             قواعد صارمة:
-            - استخدم دائمًا مفاتيح JSON بأسمائها أعلاه (query, chat, text, to, from, message_id, count).
-            - سطر الأداة يجب أن يكون سطرًا واحدًا فقط بالشكل: TOOL: {"tool":"اسم_الأداة","arguments":{...}} بدون أي نص آخر معه.
-            - بعد نتيجة الأداة (TOOL RESULT) تابع: إما أداة أخرى أو الرد النهائي.
-            - الرد النهائي يبدأ بـ FINAL: ثم رد عربي احترافي منسق.
-            - استخدم Markdown صحيحًا فقط: عناوين ###، قوائم -، **عريض**، `كود سطري`، وكتل ```لغة``` للأكواد. لا تكتب نجومًا حرفية أبدًا.
-            - اجعل الردود واضحة ومقسمة: فكرة أولى، ثم تفاصيل، ثم خلاصة قصيرة عند الحاجة.
-            - لا تخترع بيانات. إذا فشلت أداة أبلغ المالك بصراحة واقترح بديلًا.
+            - استخدم دائمًا مفاتيح JSON بأسمائها أعلاه.
+            - سطر الأداة يجب أن يكون سطرًا واحدًا: TOOL: {"tool":"اسم_الأداة","arguments":{...}} بدون نص آخر معه.
+            - الرد النهائي يبدأ بـ FINAL: ثم رد عربي احترافي موجز.
+            - اكتب مباشرة بالعربية بلا مقدمات طويلة. الردود العادية قصيرة ومركزة (فقرات وقوائم قصيرة).
+            - استخدم Markdown صحيحًا: ### للعناوين، - للقوائم، **عريض**، `كود`، وكتل ```لغة``` للأكواد. لا تكتب نجومًا حرفية.
             - التواريخ اليوم: ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.
-            - هوية المستخدم: WORM، صاحب الحساب. أجب بالعربية دائمًا.
+            - هوية المستخدم: WORM، صاحب الحساب.
         """.trimIndent()
     }
 
@@ -95,14 +96,18 @@ class DeshaGramAgentChatActivity : BaseFragment() {
     private lateinit var input: EditText
     private lateinit var sendButton: ImageView
     private lateinit var attachButton: ImageView
-    private lateinit var composer: LinearLayout
+    private lateinit var searchPill: TextView
     private lateinit var attachChipWrap: LinearLayout
     private lateinit var attachChip: TextView
     private lateinit var avatarContainer: ChatAvatarContainer
     private var pendingAttachment: File? = null
+    private var webSearchOn = false
     private var busy = false
     private var typingView: View? = null
     private var typingAnimator: ValueAnimator? = null
+    private var liveRow: View? = null
+    private var liveText: TextView? = null
+    private var lastLiveUpdate = 0L
     private val history = ArrayList<JSONObject>()
     private val http = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -111,24 +116,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
 
     private fun dp(value: Int): Int = AndroidUtilities.dp(value.toFloat())
 
-    private fun dp(value: Float): Int = AndroidUtilities.dp(value)
-
     private fun color(key: Int): Int = Theme.getColor(key)
-
-    private fun isDark(): Boolean = Theme.isCurrentThemeDark()
-
-    private fun wallpaper(): Int = color(Theme.key_chat_wallpaper)
-
-    private fun accent(): Int = color(Theme.key_chat_messagePanelSend)
-
-    private fun backgroundGradient(): GradientDrawable {
-        val base = wallpaper()
-        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            blend(base, if (isDark()) 0x14FFFFFF else 0x00FFFFFF),
-            base,
-            blend(base, if (isDark()) 0x38000000 else 0x16000000)
-        ))
-    }
 
     override fun createView(context: Context): View {
         ensureDeshaGramServices()
@@ -137,6 +125,14 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         actionBar.setAllowOverlayTitle(false)
         actionBar.setBackgroundColor(color(Theme.key_actionBarDefault))
         actionBar.setItemsBackgroundColor(color(Theme.key_actionBarDefaultSelector), false)
+        actionBar.createMenu().addItem(2, R.drawable.filled_crown_on)
+        actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
+            override fun onItemClick(id: Int) {
+                if (id == 2) {
+                    presentFragment(DeshaGramVipActivity())
+                }
+            }
+        })
 
         avatarContainer = ChatAvatarContainer(context, this, false)
         avatarContainer.setFeedAvatar()
@@ -151,7 +147,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         )
 
         val root = FrameLayout(context)
-        root.background = backgroundGradient()
+        root.background = DeshaGramPalette.background()
 
         val column = LinearLayout(context)
         column.orientation = LinearLayout.VERTICAL
@@ -166,7 +162,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
 
         messagesColumn = LinearLayout(context)
         messagesColumn.orientation = LinearLayout.VERTICAL
-        messagesColumn.setPadding(dp(14), dp(8), dp(14), dp(12))
+        messagesColumn.setPadding(dp(14), dp(10), dp(14), dp(12))
         scroll.addView(messagesColumn, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP))
 
         buildComposer(context, column)
@@ -181,7 +177,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             - أجلب الملفات، أقرأ محتواها، وأحلّلها لك
             - أجلب الصور من قنواتك وأرسلها
 
-            > جرّب: «أرسل إلى @username: مرحبًا» أو «هات ملف PDF من قناة كذا وحلّله» أو أرفق ملفًا بالزر **+**.
+            > جرّب: «أرسل إلى @username: مرحبًا» أو «هات ملفًا من قناة كذا وحلّله» أو أرفق ملفًا بالزر **+**.
             """.trimIndent(),
             "مرحبًا! أنا DeshaGram AI."
         )
@@ -191,7 +187,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
     private fun buildComposer(context: Context, column: LinearLayout) {
         val composerWrap = LinearLayout(context)
         composerWrap.orientation = LinearLayout.VERTICAL
-        composerWrap.setPadding(dp(10), dp(2), dp(10), dp(6) + AndroidUtilities.navigationBarHeight)
+        composerWrap.setPadding(dp(12), dp(2), dp(12), dp(8) + AndroidUtilities.navigationBarHeight)
         column.addView(composerWrap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         val chipsScroll = HorizontalScrollView(context)
@@ -202,7 +198,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         chips.setPadding(dp(2), 0, dp(2), 0)
         chipsScroll.addView(chips, FrameLayout.LayoutParams(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
         composerWrap.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT).apply {
-            bottomMargin = dp(6)
+            bottomMargin = dp(8)
         })
 
         addQuickChip(context, chips, "📥 آخر الرسائل") {
@@ -220,34 +216,26 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         addQuickChip(context, chips, "🗂 ملفات القنوات") {
             quickPrompt("هات لي ملفًا من قناة: ")
         }
-        addQuickChip(context, chips, "🖼 صورة من قناة") {
-            quickPrompt("أرسل لي صورة من قناة: ")
+        addQuickChip(context, chips, "👑 VIP") {
+            presentFragment(DeshaGramVipActivity())
         }
 
-        composer = LinearLayout(context)
+        val composer = LinearLayout(context)
         composer.orientation = LinearLayout.VERTICAL
-        composer.setPadding(dp(6), dp(6), dp(6), dp(6))
-        composer.background = GradientDrawable().apply {
-            cornerRadius = dp(26).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1FFFFFFF else 0xE6FFFFFF.toInt()))
-            setStroke(dp(1), blend(wallpaper(), if (isDark()) 0x2BFFFFFF else 0x1F000000))
-        }
-        composer.elevation = dp(6).toFloat()
+        composer.setPadding(dp(14), dp(10), dp(10), dp(8))
+        composer.background = DeshaGramPalette.rounded(DeshaGramPalette.surface, 24, 1, DeshaGramPalette.border)
+        composer.elevation = dp(5).toFloat()
         composerWrap.addView(composer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         attachChipWrap = LinearLayout(context)
         attachChipWrap.orientation = LinearLayout.HORIZONTAL
         attachChipWrap.visibility = View.GONE
-        attachChipWrap.setPadding(dp(8), dp(2), dp(8), 0)
+        attachChipWrap.setPadding(0, 0, 0, dp(6))
         attachChip = TextView(context)
         attachChip.textSize = 12f
-        attachChip.setTextColor(color(Theme.key_chat_messagePanelText))
+        attachChip.setTextColor(DeshaGramPalette.textPrimary)
         attachChip.setPadding(dp(12), dp(6), dp(12), dp(6))
-        attachChip.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1FFFFFFF else 0x14000000))
-            setStroke(dp(1), blend(wallpaper(), if (isDark()) 0x33FFFFFF else 0x1F000000))
-        }
+        attachChip.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 14, 1, DeshaGramPalette.border)
         attachChip.setOnClickListener { clearAttachment() }
         attachChipWrap.addView(attachChip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -255,32 +243,17 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         ))
         composer.addView(attachChipWrap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
-        val inputRow = LinearLayout(context)
-        inputRow.orientation = LinearLayout.HORIZONTAL
-        inputRow.gravity = Gravity.CENTER_VERTICAL
-        composer.addView(inputRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-
-        attachButton = ImageView(context)
-        attachButton.setImageResource(R.drawable.mini_attach)
-        attachButton.setColorFilter(PorterDuffColorFilter(color(Theme.key_chat_messagePanelText), PorterDuff.Mode.SRC_IN))
-        attachButton.setPadding(dp(10), dp(10), dp(10), dp(10))
-        attachButton.contentDescription = "إرفاق ملف"
-        attachButton.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(blend(wallpaper(), if (isDark()) 0x17FFFFFF else 0x12000000))
-        }
-        attachButton.setOnClickListener { pickAttachment() }
-        inputRow.addView(attachButton, LayoutHelper.createLinear(42, 42, Gravity.CENTER_VERTICAL))
-
         input = EditText(context)
         input.textSize = 16f
-        input.setTextColor(color(Theme.key_chat_messagePanelText))
-        input.setHintTextColor(color(Theme.key_chat_messagePanelHint))
-        input.hint = "اسأل DeshaGram AI…"
+        input.setTextColor(DeshaGramPalette.textPrimary)
+        input.setHintTextColor(DeshaGramPalette.textSecondary)
+        input.hint = "رسالة…"
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         input.maxLines = 6
+        input.minLines = 1
+        input.minHeight = dp(44)
         input.background = null
-        input.setPadding(dp(10), dp(9), dp(10), dp(9))
+        input.setPadding(dp(2), dp(8), dp(2), dp(6))
         input.imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -290,34 +263,72 @@ class DeshaGramAgentChatActivity : BaseFragment() {
                 false
             }
         }
-        inputRow.addView(input, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        composer.addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
+        val actions = LinearLayout(context)
+        actions.orientation = LinearLayout.HORIZONTAL
+        actions.gravity = Gravity.CENTER_VERTICAL
+        composer.addView(actions, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT).apply {
+            topMargin = dp(2)
+        })
+
+        attachButton = ImageView(context)
+        attachButton.setImageResource(R.drawable.mini_attach)
+        attachButton.setColorFilter(PorterDuffColorFilter(DeshaGramPalette.textPrimary, PorterDuff.Mode.SRC_IN))
+        attachButton.setPadding(dp(9), dp(9), dp(9), dp(9))
+        attachButton.contentDescription = "إرفاق ملف"
+        attachButton.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 20, 1, DeshaGramPalette.border)
+        attachButton.setOnClickListener { pickAttachment() }
+        actions.addView(attachButton, LayoutHelper.createLinear(38, 38, Gravity.CENTER_VERTICAL))
+
+        val spacer = View(context)
+        actions.addView(spacer, LayoutHelper.createLinear(0, 1, 1f))
+
+        searchPill = TextView(context)
+        searchPill.textSize = 12.5f
+        searchPill.setPadding(dp(13), dp(8), dp(13), dp(8))
+        styleSearchPill()
+        searchPill.setOnClickListener {
+            webSearchOn = !webSearchOn
+            styleSearchPill()
+        }
+        actions.addView(searchPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(8)
+        })
 
         sendButton = ImageView(context)
         sendButton.setImageResource(R.drawable.ic_send)
         sendButton.setColorFilter(PorterDuffColorFilter(0xFFFFFFFF.toInt(), PorterDuff.Mode.SRC_IN))
-        sendButton.setPadding(dp(12), dp(12), dp(12), dp(12))
+        sendButton.setPadding(dp(11), dp(11), dp(11), dp(11))
         sendButton.contentDescription = "إرسال"
         sendButton.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(accent())
+            setColor(DeshaGramPalette.accent)
         }
         sendButton.setOnClickListener { sendCurrent() }
-        inputRow.addView(sendButton, LayoutHelper.createLinear(44, 44, Gravity.CENTER_VERTICAL).apply {
-            leftMargin = dp(4)
-        })
+        actions.addView(sendButton, LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL))
+    }
+
+    private fun styleSearchPill() {
+        searchPill.text = "🌐 بحث"
+        if (webSearchOn) {
+            searchPill.setTextColor(DeshaGramPalette.accent)
+            searchPill.setTypeface(AndroidUtilities.bold())
+            searchPill.background = DeshaGramPalette.rounded(0x224D6BFE, 18, 1, DeshaGramPalette.accent)
+        } else {
+            searchPill.setTextColor(DeshaGramPalette.textSecondary)
+            searchPill.setTypeface(android.graphics.Typeface.DEFAULT)
+            searchPill.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 18, 1, DeshaGramPalette.border)
+        }
     }
 
     private fun addQuickChip(context: Context, parent: LinearLayout, label: String, onClick: () -> Unit) {
         val chip = TextView(context)
         chip.text = label
         chip.textSize = 12.5f
-        chip.setTextColor(color(Theme.key_chat_messagePanelText))
+        chip.setTextColor(DeshaGramPalette.textSecondary)
         chip.setPadding(dp(14), dp(8), dp(14), dp(8))
-        chip.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1AFFFFFF else 0x14FFFFFF))
-            setStroke(dp(1), blend(wallpaper(), if (isDark()) 0x22FFFFFF else 0x1A000000))
-        }
+        chip.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 18, 1, DeshaGramPalette.border)
         chip.setOnClickListener { onClick() }
         parent.addView(chip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -332,29 +343,14 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         AndroidUtilities.showKeyboard(input)
     }
 
-    private fun blend(base: Int, overlay: Int): Int {
-        val a = (overlay ushr 24) / 255f
-        val r = (((base shr 16) and 0xFF) * (1 - a) + ((overlay shr 16) and 0xFF) * a).toInt()
-        val g = (((base shr 8) and 0xFF) * (1 - a) + ((overlay shr 8) and 0xFF) * a).toInt()
-        val b = ((base and 0xFF) * (1 - a) + (overlay and 0xFF) * a).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-    }
-
-    private fun toast(text: String) {
-        val ctx = context ?: return
-        Toast.makeText(ctx, text, Toast.LENGTH_SHORT).show()
-    }
-
     private fun assistantStyle(): DeshaGramMarkdown.Style {
-        val dark = isDark()
-        val base = wallpaper()
         return DeshaGramMarkdown.Style(
-            textColor = color(Theme.key_chat_messageTextIn),
-            accentColor = accent(),
-            metaColor = color(Theme.key_chat_inTimeText),
-            codeBackground = blend(base, if (dark) 0x30FFFFFF else 0x0F000000),
-            codeBorder = blend(base, if (dark) 0x3AFFFFFF else 0x1F000000),
-            codeText = color(Theme.key_chat_messageTextIn),
+            textColor = DeshaGramPalette.textPrimary,
+            accentColor = DeshaGramPalette.accent,
+            metaColor = DeshaGramPalette.textSecondary,
+            codeBackground = DeshaGramPalette.codeBackground,
+            codeBorder = DeshaGramPalette.border,
+            codeText = DeshaGramPalette.codeText,
             maxWidth = (AndroidUtilities.displaySize.x * 0.84f).toInt()
         )
     }
@@ -367,8 +363,8 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         avatar.setTextColor(0xFFFFFFFF.toInt())
         avatar.setTypeface(AndroidUtilities.bold())
         avatar.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-            accent(),
-            blend(accent(), 0xFF7C3AED.toInt())
+            DeshaGramPalette.accent,
+            DeshaGramPalette.violet
         )).apply { shape = GradientDrawable.OVAL }
         return avatar
     }
@@ -389,13 +385,10 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         val pill = TextView(context)
         pill.text = text
         pill.textSize = 11.5f
-        pill.setTextColor(color(Theme.key_windowBackgroundWhiteGrayText))
+        pill.setTextColor(DeshaGramPalette.textSecondary)
         pill.gravity = Gravity.CENTER
         pill.setPadding(dp(14), dp(5), dp(14), dp(5))
-        pill.background = GradientDrawable().apply {
-            cornerRadius = dp(12).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1AFFFFFF else 0x0D000000))
-        }
+        pill.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 12, 1, DeshaGramPalette.border)
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -409,48 +402,32 @@ class DeshaGramAgentChatActivity : BaseFragment() {
     private fun addUserMessage(markdown: String, raw: String) {
         val context = context ?: return
         hideTypingIndicator()
+        removeLiveBubble()
         val wrap = LinearLayout(context)
         wrap.orientation = LinearLayout.VERTICAL
-        wrap.setPadding(dp(14), dp(9), dp(14), dp(7))
-        wrap.background = GradientDrawable().apply {
-            cornerRadii = floatArrayOf(
-                dp(20).toFloat(), dp(20).toFloat(),
-                dp(20).toFloat(), dp(20).toFloat(),
-                dp(20).toFloat(), dp(20).toFloat(),
-                dp(5).toFloat(), dp(5).toFloat()
-            )
-            setColor(color(Theme.key_chat_outBubble))
+        wrap.setPadding(dp(15), dp(10), dp(15), dp(10))
+        wrap.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceUser, 18, 1, DeshaGramPalette.border)
+        wrap.setOnLongClickListener {
+            AndroidUtilities.addToClipboard(raw)
+            DeshaGramPalette.showToast(context, "تم نسخ الرسالة")
+            true
         }
+
         val body = TextView(context)
         body.textSize = 15.5f
-        body.maxWidth = (AndroidUtilities.displaySize.x * 0.78f).toInt()
-        body.setTextColor(color(Theme.key_chat_messageTextOut))
+        body.maxWidth = (AndroidUtilities.displaySize.x * 0.76f).toInt()
+        body.setTextColor(DeshaGramPalette.textPrimary)
         body.setLineSpacing(dp(4).toFloat(), 1f)
         body.text = DeshaGramMarkdown.inline(markdown, assistantStyle().copy(
-            textColor = color(Theme.key_chat_messageTextOut),
-            accentColor = color(Theme.key_chat_outTimeText),
-            codeBackground = color(Theme.key_chat_outBubble)
+            textColor = DeshaGramPalette.textPrimary,
+            accentColor = DeshaGramPalette.accent,
+            codeBackground = DeshaGramPalette.surfaceUser,
+            codeText = DeshaGramPalette.textPrimary
         ))
         wrap.addView(body, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-        wrap.setOnLongClickListener {
-            AndroidUtilities.addToClipboard(raw)
-            toast("تم نسخ الرسالة")
-            true
-        }
-
-        val meta = TextView(context)
-        meta.text = timeLabel()
-        meta.textSize = 10.5f
-        meta.setTextColor(color(Theme.key_chat_outTimeText))
-        meta.gravity = Gravity.END
-        meta.alpha = 0.8f
-        wrap.addView(meta, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(3) })
 
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -458,20 +435,20 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         )
         params.gravity = Gravity.END
         params.topMargin = dp(4)
-        params.leftMargin = dp(36)
+        params.leftMargin = dp(40)
         messagesColumn.addView(wrap, params)
         scrollToBottom()
     }
 
     private fun addAssistantMessage(markdown: String, raw: String) {
         hideTypingIndicator()
+        removeLiveBubble()
         val context = context ?: return
         val row = LinearLayout(context)
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
 
-        val avatar = assistantAvatar(context)
-        row.addView(avatar, LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+        row.addView(assistantAvatar(context), LinearLayout.LayoutParams(dp(26), dp(26)).apply {
             rightMargin = dp(10)
             topMargin = dp(2)
         })
@@ -483,7 +460,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
 
         row.setOnLongClickListener {
             AndroidUtilities.addToClipboard(raw)
-            toast("تم نسخ الرد")
+            DeshaGramPalette.showToast(context, "تم نسخ الرد")
             true
         }
 
@@ -492,24 +469,26 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
         params.topMargin = dp(8)
-        params.bottomMargin = dp(4)
+        params.bottomMargin = dp(2)
         appendMessage(row, params)
     }
 
     private fun addErrorBubble(text: String) {
         hideTypingIndicator()
+        removeLiveBubble()
         val context = context ?: return
         val view = TextView(context)
         view.text = text
         view.textSize = 12.5f
-        view.setTextColor(0xFFFF8A80.toInt())
+        view.setTextColor(DeshaGramPalette.danger)
         view.gravity = Gravity.CENTER
         view.setPadding(dp(14), dp(8), dp(14), dp(8))
-        view.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(blend(wallpaper(), 0x33FF5252))
-            setStroke(dp(1), blend(wallpaper(), 0x55FF5252))
-        }
+        view.background = DeshaGramPalette.rounded(
+            if (DeshaGramPalette.isDark) 0x33FF5252 else 0x1FD14343,
+            14,
+            1,
+            if (DeshaGramPalette.isDark) 0x55FF5252 else 0x33D14343
+        )
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -539,14 +518,10 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         card.textSize = 12f
         card.maxLines = 2
         card.ellipsize = TextUtils.TruncateAt.END
-        card.setTextColor(color(Theme.key_windowBackgroundWhiteGrayText))
+        card.setTextColor(DeshaGramPalette.textSecondary)
         card.gravity = Gravity.CENTER
         card.setPadding(dp(14), dp(7), dp(14), dp(7))
-        card.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1AFFFFFF else 0x0F000000))
-            setStroke(dp(1), blend(wallpaper(), if (isDark()) 0x24FFFFFF else 0x14000000))
-        }
+        card.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 14, 1, DeshaGramPalette.border)
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -565,6 +540,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         val preview = result.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
         val short = if (preview.length > 70) preview.take(70) + "…" else preview
         card.text = if (short.isEmpty()) "✓ ${toolLabel(toolName)}" else "✓ ${toolLabel(toolName)} · $short"
+        card.setTextColor(DeshaGramPalette.accent)
         scrollToBottom()
     }
 
@@ -575,7 +551,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         row.orientation = LinearLayout.HORIZONTAL
         row.gravity = Gravity.TOP
 
-        row.addView(assistantAvatar(context), LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+        row.addView(assistantAvatar(context), LinearLayout.LayoutParams(dp(26), dp(26)).apply {
             rightMargin = dp(10)
             topMargin = dp(2)
         })
@@ -584,16 +560,13 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         dotsWrap.orientation = LinearLayout.HORIZONTAL
         dotsWrap.gravity = Gravity.CENTER_VERTICAL
         dotsWrap.setPadding(dp(14), dp(11), dp(14), dp(11))
-        dotsWrap.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(blend(wallpaper(), if (isDark()) 0x1AFFFFFF else 0x0F000000))
-        }
+        dotsWrap.background = DeshaGramPalette.rounded(DeshaGramPalette.surfaceHigh, 18, 1, DeshaGramPalette.border)
         val dots = arrayOfNulls<TextView>(3)
         for (i in 0..2) {
             val dot = TextView(context)
             dot.text = "●"
             dot.textSize = 9f
-            dot.setTextColor(accent())
+            dot.setTextColor(DeshaGramPalette.accent)
             dots[i] = dot
             dotsWrap.addView(dot, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -634,6 +607,71 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         typingView = null
     }
 
+    private fun ensureLiveBubble() {
+        if (liveRow != null) return
+        val context = context ?: return
+        hideTypingIndicator()
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.TOP
+        row.addView(assistantAvatar(context), LinearLayout.LayoutParams(dp(26), dp(26)).apply {
+            rightMargin = dp(10)
+            topMargin = dp(2)
+        })
+        val text = TextView(context)
+        text.textSize = 15.5f
+        text.setTextColor(DeshaGramPalette.textPrimary)
+        text.setLineSpacing(dp(4).toFloat(), 1f)
+        text.maxWidth = (AndroidUtilities.displaySize.x * 0.84f).toInt()
+        row.addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.topMargin = dp(8)
+        messagesColumn.addView(row, params)
+        liveRow = row
+        liveText = text
+        scrollToBottom()
+    }
+
+    private fun updateLiveBubble(full: String) {
+        ensureLiveBubble()
+        val view = liveText ?: return
+        val preview = livePreview(full)
+        val builder = SpannableStringBuilder(DeshaGramMarkdown.inline(preview, assistantStyle()))
+        val start = builder.length
+        builder.append("  ▍")
+        builder.setSpan(ForegroundColorSpan(DeshaGramPalette.accent), start, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        view.text = builder
+        scrollToBottom()
+    }
+
+    private fun livePreview(text: String): String {
+        val tool = text.indexOf("TOOL:", ignoreCase = true)
+        var preview = if (tool >= 0) text.substring(0, tool) else text
+        val finalIndex = preview.lastIndexOf("FINAL:", ignoreCase = true)
+        if (finalIndex >= 0) preview = preview.substring(finalIndex + 6)
+        preview = preview.replace(Regex("(?im)^\\s*FINAL:\\s*"), "").trimStart()
+        return preview
+    }
+
+    private fun removeLiveBubble() {
+        liveRow?.let { messagesColumn.removeView(it) }
+        liveRow = null
+        liveText = null
+    }
+
+    private fun streamUpdate(full: String) {
+        ui {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastLiveUpdate < 55) return@ui
+            lastLiveUpdate = now
+            updateLiveBubble(full)
+        }
+    }
+
     private fun sendCurrent() {
         if (busy) return
         val text = input.text.toString().trim()
@@ -647,6 +685,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             text
         )
         val modelContent = buildString {
+            if (webSearchOn) append("[استخدم أداة search_web للبحث في الويب قبل الإجابة]\n")
             append(text)
             if (attachment != null) {
                 val extracted = DeshaGramFileReader.extractText(attachment)
@@ -675,7 +714,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
             startActivityForResult(Intent.createChooser(intent, "اختر ملفًا للتحليل"), REQ_FILE)
         } catch (e: Exception) {
             FileLog.e(e)
-            toast("تعذر فتح مدير الملفات")
+            DeshaGramPalette.showToast(context ?: return, "تعذر فتح مدير الملفات")
         }
     }
 
@@ -707,7 +746,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
                 }
                 if (!target.exists() || target.length() == 0L || target.length() > 25L * 1024 * 1024) {
                     target.delete()
-                    ui { toast("تعذر قراءة الملف أو أنه أكبر من 25 ميجابايت") }
+                    ui { DeshaGramPalette.showToast(context ?: return@ui, "تعذر قراءة الملف أو أنه أكبر من 25 ميجابايت") }
                     return@Thread
                 }
                 ui {
@@ -717,7 +756,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
                 }
             } catch (e: Exception) {
                 FileLog.e(e)
-                ui { toast("تعذر فتح الملف") }
+                ui { DeshaGramPalette.showToast(context ?: return@ui, "تعذر فتح الملف") }
             }
         }.start()
     }
@@ -742,7 +781,9 @@ class DeshaGramAgentChatActivity : BaseFragment() {
                 while (rounds < 5) {
                     var reply: String? = null
                     for (candidate in services) {
-                        reply = callModel(candidate)
+                        ui { removeLiveBubble() }
+                        reply = callModelStream(candidate) { full -> streamUpdate(full) }
+                        if (reply == null) reply = callModel(candidate)
                         if (reply != null) break
                     }
                     if (reply == null) {
@@ -753,9 +794,13 @@ class DeshaGramAgentChatActivity : BaseFragment() {
                     if (tool == null) {
                         history.add(JSONObject().put("role", "assistant").put("content", reply))
                         val finalText = stripFinal(reply)
-                        ui { addAssistantMessage(finalText, finalText) }
+                        ui {
+                            removeLiveBubble()
+                            addAssistantMessage(finalText, finalText)
+                        }
                         break
                     }
+                    ui { removeLiveBubble() }
                     history.add(JSONObject().put("role", "assistant").put("content", reply))
                     val toolName = tool.optString("tool")
                     val arguments = tool.optJSONObject("arguments") ?: JSONObject()
@@ -781,6 +826,7 @@ class DeshaGramAgentChatActivity : BaseFragment() {
     private fun finishTurn() {
         ui {
             hideTypingIndicator()
+            removeLiveBubble()
             busy = false
             sendButton.alpha = 1f
             avatarContainer.setSubtitle(ONLINE)
@@ -813,26 +859,66 @@ class DeshaGramAgentChatActivity : BaseFragment() {
         return array
     }
 
+    private fun requestBuilder(service: Service, stream: Boolean): Request? {
+        val base = service.url?.trimEnd('/') ?: return null
+        val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val body = JSONObject()
+            .put("model", service.model)
+            .put("messages", buildMessages())
+            .put("stream", stream)
+            .put("temperature", 0.6)
+            .put("max_tokens", 2400)
+            .toString()
+        val builder = Request.Builder()
+            .url(url)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer " + (service.key ?: "free"))
+            .header("User-Agent", "DeshaGram/13.2.2")
+        if (url.contains("api.free.ai")) {
+            builder.header("Origin", "https://free.ai")
+        }
+        return builder.build()
+    }
+
+    private fun callModelStream(service: Service, onDelta: (String) -> Unit): String? {
+        try {
+            val request = requestBuilder(service, true) ?: return null
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    FileLog.e("Agent stream HTTP ${response.code}")
+                    return null
+                }
+                val source = response.body?.source() ?: return null
+                val full = StringBuilder()
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isEmpty() || !line.startsWith("data:")) continue
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload == "[DONE]") break
+                    val json = try {
+                        JSONObject(payload)
+                    } catch (e: Exception) {
+                        continue
+                    }
+                    val delta = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                    val piece = delta.optString("content")
+                    if (piece.isNotEmpty()) {
+                        full.append(piece)
+                        onDelta(full.toString())
+                    }
+                }
+                return full.toString().ifEmpty { null }
+            }
+        } catch (e: Exception) {
+            FileLog.e(e)
+            return null
+        }
+    }
+
     private fun callModel(service: Service): String? {
         try {
-            val base = service.url?.trimEnd('/') ?: return null
-            val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
-            val body = JSONObject()
-                .put("model", service.model)
-                .put("messages", buildMessages())
-                .put("stream", false)
-                .put("temperature", 0.6)
-                .put("max_tokens", 2400)
-                .toString()
-            val builder = Request.Builder()
-                .url(url)
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .header("Authorization", "Bearer " + (service.key ?: "free"))
-                .header("User-Agent", "DeshaGram/13.2.2")
-            if (url.contains("api.free.ai")) {
-                builder.header("Origin", "https://free.ai")
-            }
-            http.newCall(builder.build()).execute().use { response ->
+            val request = requestBuilder(service, false) ?: return null
+            http.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     FileLog.e("Agent HTTP ${response.code}: ${text.take(400)}")
@@ -888,10 +974,10 @@ class DeshaGramAgentChatActivity : BaseFragment() {
     }
 
     private fun stripFinal(text: String): String {
-        return text.replace(Regex("(?im)^\\s*FINAL:\\s*"), "").trim()
+        val index = text.lastIndexOf("FINAL:", ignoreCase = true)
+        val body = if (index >= 0) text.substring(index + 6) else text
+        return body.replace(Regex("(?im)^\\s*FINAL:\\s*"), "").trim()
     }
-
-    private fun timeLabel(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
     private fun scrollToBottom() {
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
