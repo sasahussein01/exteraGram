@@ -10,18 +10,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.FileProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -29,44 +33,39 @@ import java.security.MessageDigest;
 import java.util.concurrent.Executors;
 
 /**
- * FLAKBAT internal auto-updates (no full APK re-download for small changes).
+ * FLAKBAT true in-app updates.
  *
- * On launch, checks the Supabase {@code app_update_manifests} table for the
- * newest published manifest. If it is newer than the applied internal
- * version, a MANDATORY dialog appears and never disappears until the update
- * is applied: it is not cancelable, has no "later" button, back/outside
- * touches do not dismiss it, and it re-shows on every resume/launch. A
- * persistent system notification is posted as well.
+ * Small changes (config/texts/colors/features/assets) ship as a DELTA:
+ * only the changed files in the manifest are downloaded inside the app
+ * (KBs, with progress), verified by SHA-256, applied, and the app
+ * restarts itself. No browser, no full re-download.
  *
- * Delta updates (config/text/assets, a few KB) are downloaded and applied
- * in-app. A full APK download happens ONLY when the manifest says
- * {@code native_release=true} AND provides a non-empty {@code apk_url}.
+ * Only a change to compiled native/Java code needs a new APK. Even then
+ * the APK is downloaded INSIDE the app with progress and handed to the
+ * Android installer directly - never a browser link. Manifest must give
+ * a direct .apk URL in apk_url for that rare case.
+ *
+ * The dialog is mandatory: not cancelable, no "later", re-shows on every
+ * launch/resume until the update is applied, plus an ongoing notification.
  */
 public final class FlakbatUpdateManager {
     private static final String PREFS = "flakbat_updates";
     private static final String KEY_APPLIED = "applied_version";
-    private static final String KEY_LAST_CHECK = "last_check_ms";
-    private static final long CHECK_INTERVAL_MS = 0L;
     private static final int NOTIFICATION_ID = 9101;
     private static volatile boolean checking;
     private static volatile boolean dialogShowing;
+    private static volatile boolean applying;
     private static volatile JSONObject pendingManifest;
 
     private FlakbatUpdateManager() {}
 
-    /** Call from every launch entry point (login page + main activity). */
     public static void checkOnLaunch(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
-        // Mandatory dialog must come back if it was somehow dismissed.
-        if (pendingManifest != null && !dialogShowing) {
+        if (pendingManifest != null && !dialogShowing && !applying) {
             showMandatoryDialog(activity, pendingManifest);
             return;
         }
-        SharedPreferences prefs = prefs(activity);
-        long now = System.currentTimeMillis();
-        if (checking || now - prefs.getLong(KEY_LAST_CHECK, 0) < CHECK_INTERVAL_MS) {
-            return;
-        }
+        if (checking || applying) return;
         checking = true;
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
@@ -74,31 +73,56 @@ public final class FlakbatUpdateManager {
                         "app_update_manifests?select=version,manifest"
                                 + "&published=eq.true&order=created_at.desc&limit=1",
                         null);
-                prefs.edit().putLong(KEY_LAST_CHECK, now).apply();
                 JSONArray rows = new JSONArray(body);
                 if (rows.length() == 0) return;
                 JSONObject row = rows.getJSONObject(0);
-                final JSONObject manifest0 = row.optJSONObject("manifest");
-                final JSONObject manifest = manifest0 == null ? new JSONObject() : manifest0;
+                JSONObject manifest = row.optJSONObject("manifest");
+                if (manifest == null) manifest = new JSONObject();
                 String version = manifest.optString("version",
                         row.optString("version", ""));
-                String applied = prefs.getString(KEY_APPLIED,
+                String applied = prefs(activity).getString(KEY_APPLIED,
                         FlakbatConfig.INTERNAL_VERSION);
+                // Never go backwards from the compiled-in version.
+                if (compareVersions(FlakbatConfig.INTERNAL_VERSION, applied) > 0) {
+                    applied = FlakbatConfig.INTERNAL_VERSION;
+                }
                 if (!version.isEmpty() && compareVersions(version, applied) > 0) {
                     manifest.put("version", version);
                     pendingManifest = manifest;
+                    final JSONObject m = manifest;
                     activity.runOnUiThread(() -> {
                         postNotification(activity, version);
-                        showMandatoryDialog(activity, manifest);
+                        showMandatoryDialog(activity, m);
                     });
                 }
             } catch (Exception ignored) {
-                prefs.edit().remove(KEY_LAST_CHECK).apply();
-                // Offline / server hiccup: retry on next launch, never crash.
+                // Offline: retry next launch/resume, never crash.
             } finally {
                 checking = false;
             }
         });
+    }
+
+    private static long manifestSize(JSONObject manifest, boolean needsApk) {
+        if (needsApk) return manifest.optLong("apk_size_bytes", 0);
+        long total = manifest.optLong("total_size_bytes", 0);
+        if (total > 0) return total;
+        JSONArray files = manifest.optJSONArray("files");
+        if (files != null) {
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject f = files.optJSONObject(i);
+                if (f != null) total += f.optLong("size_bytes", 0);
+            }
+        }
+        return total;
+    }
+
+    private static String humanSize(long bytes) {
+        if (bytes <= 0) return "";
+        if (bytes < 1024) return bytes + " بايت";
+        if (bytes < 1024 * 1024) return (bytes / 1024) + " كيلوبايت";
+        return String.format(java.util.Locale.US, "%.1f ميجا",
+                bytes / 1048576.0);
     }
 
     private static void showMandatoryDialog(Activity activity, JSONObject manifest) {
@@ -106,22 +130,48 @@ public final class FlakbatUpdateManager {
         String version = manifest.optString("version", "");
         boolean nativeRelease = manifest.optBoolean("native_release", false);
         String apkUrl = manifest.optString("apk_url", "");
-        boolean needsApk = nativeRelease && !apkUrl.isEmpty();
-        StringBuilder message = new StringBuilder();
-        message.append("في تحديث جديد ").append(version)
+        // Native only if a DIRECT apk file URL is provided.
+        boolean needsApk = nativeRelease && apkUrl.endsWith(".apk");
+        long size = manifestSize(manifest, needsApk);
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        TextView msg = new TextView(activity);
+        StringBuilder text = new StringBuilder();
+        text.append("في تحديث جديد ").append(version)
                 .append(" لازم يتثبت عشان تكمل.\n");
         JSONArray changelog = manifest.optJSONArray("changelog_ar");
         if (changelog != null) {
             for (int i = 0; i < changelog.length(); i++) {
-                message.append("• ").append(changelog.optString(i)).append("\n");
+                text.append("• ").append(changelog.optString(i)).append("\n");
             }
         }
-        message.append(needsApk
-                ? "\nالتحديث ده فيه تغييرات أساسية ومحتاج تنزيل النسخة الجديدة."
-                : "\nتحديث داخلي صغير، هيتثبت من غير تنزيل التطبيق كله.");
+        text.append(needsApk
+                ? "\nالتحديث ده فيه كود أساسي جديد، هيتنزّل جوه التطبيق نفسه"
+                        + (size > 0 ? " (حجمه " + humanSize(size) + ")" : "")
+                        + " وهيتثبت من غير متصفح."
+                : "\nتحديث داخلي صغير"
+                        + (size > 0 ? " حجمه " + humanSize(size) + " بس" : "")
+                        + "، هيتنزّل جوه التطبيق ويتطبق على طول من غير ما تنزّل التطبيق كله.");
+        msg.setText(text.toString());
+        box.addView(msg);
+        ProgressBar progress = new ProgressBar(activity, null,
+                android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = pad / 2;
+        progress.setLayoutParams(lp);
+        box.addView(progress);
+        TextView percent = new TextView(activity);
+        percent.setVisibility(View.GONE);
+        box.addView(percent);
+
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("تحديث FLAKBAT " + version)
-                .setMessage(message.toString())
+                .setView(box)
                 .setCancelable(false)
                 .setPositiveButton("تحديث الآن", null)
                 .create();
@@ -129,27 +179,79 @@ public final class FlakbatUpdateManager {
         dialog.setOnDismissListener(d -> dialogShowing = false);
         dialog.show();
         dialogShowing = true;
-        // Override click so the dialog can NEVER disappear until updated:
-        // applying keeps it open with progress; failure keeps it open too.
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (applying) return;
+            applying = true;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            progress.setVisibility(View.VISIBLE);
+            percent.setVisibility(View.VISIBLE);
+            percent.setText("جارٍ التنزيل جوه التطبيق... 0%");
             if (needsApk) {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW,
-                        Uri.parse(apkUrl)));
-                Toast.makeText(activity,
-                        "نزّل النسخة الجديدة وثبّتها، وبعدها التحديث هيختفي",
-                        Toast.LENGTH_LONG).show();
-                // Dialog stays: still not updated yet.
+                downloadAndInstallApk(activity, manifest, dialog, progress, percent, msg);
             } else {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                        .setEnabled(false);
-                dialog.setMessage("جارٍ تثبيت التحديث الداخلي...");
-                applyDelta(activity, manifest, dialog);
+                applyDelta(activity, manifest, dialog, progress, percent, msg);
             }
         });
     }
 
+    private interface ProgressSink {
+        void onProgress(long done, long total);
+    }
+
+    private static void reportProgress(Activity activity, ProgressBar bar,
+                                       TextView percent, long done, long total) {
+        activity.runOnUiThread(() -> {
+            if (total > 0) {
+                int p = (int) Math.min(100, done * 100 / total);
+                bar.setIndeterminate(false);
+                bar.setProgress(p);
+                percent.setText("جارٍ التنزيل جوه التطبيق... " + p + "%"
+                        + " (" + humanSize(done) + " من " + humanSize(total) + ")");
+            } else {
+                bar.setIndeterminate(true);
+                percent.setText("جارٍ التنزيل جوه التطبيق... " + humanSize(done));
+            }
+        });
+    }
+
+    /** Stream a URL to a file with progress; returns SHA-256 hex. */
+    private static String downloadToFile(String url, File out, long baseDone,
+                                         long total, Activity activity,
+                                         ProgressBar bar, TextView percent)
+            throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(60000);
+        c.setInstanceFollowRedirects(true);
+        long length = c.getContentLengthLong();
+        long effectiveTotal = total > 0 ? total
+                : (length > 0 ? baseDone + length : 0);
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        long done = baseDone;
+        try (InputStream in = c.getInputStream();
+             FileOutputStream fos = new FileOutputStream(out)) {
+            byte[] buf = new byte[65536];
+            int n;
+            long lastReport = 0;
+            while ((n = in.read(buf)) > 0) {
+                fos.write(buf, 0, n);
+                digest.update(buf, 0, n);
+                done += n;
+                if (done - lastReport > 65536) {
+                    lastReport = done;
+                    reportProgress(activity, bar, percent, done, effectiveTotal);
+                }
+            }
+        }
+        reportProgress(activity, bar, percent, done, effectiveTotal);
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest.digest()) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
     private static void applyDelta(Activity activity, JSONObject manifest,
-                                   AlertDialog dialog) {
+                                   AlertDialog dialog, ProgressBar bar,
+                                   TextView percent, TextView msg) {
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 String version = manifest.optString("version", "");
@@ -157,62 +259,147 @@ public final class FlakbatUpdateManager {
                         "flakbat_updates/" + version);
                 if (!dir.exists()) dir.mkdirs();
                 JSONArray files = manifest.optJSONArray("files");
+                long total = manifestSize(manifest, false);
+                long done = 0;
                 if (files != null) {
                     for (int i = 0; i < files.length(); i++) {
                         JSONObject f = files.getJSONObject(i);
                         String name = f.optString("name", "file" + i)
-                                .replaceAll("[^A-Za-z0-9._-]", "_");
-                        byte[] data;
+                                .replaceAll("[^A-Za-z0-9._/-]", "_")
+                                .replace("..", "_");
+                        File target = new File(dir, name);
+                        if (target.getParentFile() != null) {
+                            target.getParentFile().mkdirs();
+                        }
+                        String sha;
                         if (f.has("content")) {
                             Object content = f.get("content");
-                            data = (content instanceof String
+                            byte[] data = (content instanceof String
                                     ? (String) content : content.toString())
                                     .getBytes(StandardCharsets.UTF_8);
+                            try (FileOutputStream out = new FileOutputStream(target)) {
+                                out.write(data);
+                            }
+                            sha = sha256(data);
+                            done += data.length;
+                            reportProgress(activity, bar, percent, done,
+                                    total > 0 ? total : done);
                         } else if (!f.optString("url", "").isEmpty()) {
-                            data = download(f.optString("url"));
+                            sha = downloadToFile(f.optString("url"), target,
+                                    done, total, activity, bar, percent);
+                            done += target.length();
                         } else {
                             continue;
                         }
-                        String expectedSha = f.optString("sha256", "");
-                        if (!expectedSha.isEmpty()
-                                && !expectedSha.equalsIgnoreCase(sha256(data))) {
+                        String expected = f.optString("sha256", "");
+                        if (!expected.isEmpty() && !expected.equalsIgnoreCase(sha)) {
                             throw new IllegalStateException(
-                                    "checksum mismatch: " + name);
-                        }
-                        try (FileOutputStream out = new FileOutputStream(
-                                new File(dir, name))) {
-                            out.write(data);
+                                    "الملف " + name + " وصل تالف، جرّب تاني");
                         }
                     }
                 }
-                // Whole manifest kept for config/text overrides at runtime.
+                // Manifest (incl. remote config overrides) kept for runtime.
                 try (FileOutputStream out = new FileOutputStream(
                         new File(dir, "manifest.json"))) {
-                    out.write(manifest.toString()
-                            .getBytes(StandardCharsets.UTF_8));
+                    out.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
                 }
-                prefs(activity).edit()
-                        .putString(KEY_APPLIED, version)
-                        .putLong(KEY_LAST_CHECK, System.currentTimeMillis())
-                        .apply();
+                prefs(activity).edit().putString(KEY_APPLIED, version).apply();
                 pendingManifest = null;
+                applying = false;
                 activity.runOnUiThread(() -> {
                     cancelNotification(activity);
                     dialog.dismiss();
                     Toast.makeText(activity,
-                            "تم التحديث لـ " + version + " من غير تنزيل APK",
+                            "تم التحديث لـ " + version + " جوه التطبيق، جارٍ إعادة التشغيل",
                             Toast.LENGTH_LONG).show();
+                    restartApp(activity);
                 });
             } catch (Exception e) {
+                applying = false;
                 activity.runOnUiThread(() -> {
-                    // Failure: dialog stays mandatory, user retries.
-                    dialog.setMessage("التحديث ما كملش: " + e.getMessage()
+                    msg.setText("التحديث ما كملش: " + e.getMessage()
                             + "\nاتأكد من النت ودوس تحديث الآن تاني.");
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                            .setEnabled(true);
+                    percent.setVisibility(View.GONE);
+                    bar.setVisibility(View.GONE);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                 });
             }
         });
+    }
+
+    private static void downloadAndInstallApk(Activity activity, JSONObject manifest,
+                                              AlertDialog dialog, ProgressBar bar,
+                                              TextView percent, TextView msg) {
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                String version = manifest.optString("version", "");
+                File apk = new File(activity.getCacheDir(),
+                        "flakbat-update-" + version + ".apk");
+                long total = manifest.optLong("apk_size_bytes", 0);
+                String sha = downloadToFile(manifest.optString("apk_url"), apk,
+                        0, total, activity, bar, percent);
+                String expected = manifest.optString("apk_sha256", "");
+                if (!expected.isEmpty() && !expected.equalsIgnoreCase(sha)) {
+                    throw new IllegalStateException("النسخة وصلت تالفة، جرّب تاني");
+                }
+                applying = false;
+                activity.runOnUiThread(() -> {
+                    percent.setText("خلص التنزيل، جارٍ التثبيت...");
+                    installApk(activity, apk, msg, dialog);
+                });
+            } catch (Exception e) {
+                applying = false;
+                activity.runOnUiThread(() -> {
+                    msg.setText("التنزيل ما كملش: " + e.getMessage()
+                            + "\nاتأكد من النت ودوس تحديث الآن تاني.");
+                    percent.setVisibility(View.GONE);
+                    bar.setVisibility(View.GONE);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private static void installApk(Activity activity, File apk,
+                                   TextView msg, AlertDialog dialog) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !activity.getPackageManager().canRequestPackageInstalls()) {
+                msg.setText("اسمح لـ FLAKBAT بتثبيت التحديثات من الإعدادات، "
+                        + "وبعدين ارجع ودوس تحديث الآن.");
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                activity.startActivity(new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName())));
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(activity,
+                    activity.getPackageName() + ".provider", apk);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri,
+                    "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+            // Dialog stays until the new version actually launches.
+        } catch (Exception e) {
+            msg.setText("التثبيت ما بدأش: " + e.getMessage());
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+        }
+    }
+
+    private static void restartApp(Activity activity) {
+        try {
+            Intent intent = activity.getPackageManager()
+                    .getLaunchIntentForPackage(activity.getPackageName());
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                activity.startActivity(intent);
+            }
+            activity.finishAffinity();
+        } catch (Exception ignored) {
+        }
     }
 
     private static void postNotification(Context context, String version) {
@@ -235,7 +422,7 @@ public final class FlakbatUpdateManager {
                     context, "flakbat_updates")
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle("تحديث FLAKBAT " + version)
-                    .setContentText("في تحديث لازم يتثبت، دوس عشان تحدّث")
+                    .setContentText("في تحديث لازم يتثبت جوه التطبيق، دوس عشان تحدّث")
                     .setOngoing(true)
                     .setAutoCancel(false)
                     .setContentIntent(pending)
@@ -250,20 +437,6 @@ public final class FlakbatUpdateManager {
                     context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(NOTIFICATION_ID);
         } catch (Exception ignored) {
-        }
-    }
-
-    private static byte[] download(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
-        try (InputStream in = c.getInputStream();
-             java.io.ByteArrayOutputStream out =
-                     new java.io.ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return out.toByteArray();
         }
     }
 
