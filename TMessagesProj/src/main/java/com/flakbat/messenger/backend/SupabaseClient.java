@@ -14,6 +14,7 @@ public final class SupabaseClient {
         HttpURLConnection c = (HttpURLConnection) new URL(
                 FlakbatConfig.SUPABASE_URL + "/rest/v1/" + pathAndQuery)
                 .openConnection();
+        c.setConnectTimeout(15000);c.setReadTimeout(20000);
         c.setRequestMethod(method);
         c.setRequestProperty("apikey", FlakbatConfig.SUPABASE_ANON_KEY);
         c.setRequestProperty("Authorization", "Bearer " +
@@ -42,6 +43,7 @@ public final class SupabaseClient {
 
     public String auth(String endpoint,String json)throws IOException{
         HttpURLConnection c=(HttpURLConnection)new URL(FlakbatConfig.SUPABASE_URL+"/auth/v1/"+endpoint).openConnection();
+        c.setConnectTimeout(15000);c.setReadTimeout(20000);
         c.setRequestMethod("POST");c.setRequestProperty("apikey",FlakbatConfig.SUPABASE_ANON_KEY);
         c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);
         try(OutputStream o=c.getOutputStream()){o.write(json.getBytes(StandardCharsets.UTF_8));}
