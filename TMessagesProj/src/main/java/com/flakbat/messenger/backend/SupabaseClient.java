@@ -40,6 +40,16 @@ public final class SupabaseClient {
         }
     }
 
+    public String auth(String endpoint,String json)throws IOException{
+        HttpURLConnection c=(HttpURLConnection)new URL(FlakbatConfig.SUPABASE_URL+"/auth/v1/"+endpoint).openConnection();
+        c.setRequestMethod("POST");c.setRequestProperty("apikey",FlakbatConfig.SUPABASE_ANON_KEY);
+        c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);
+        try(OutputStream o=c.getOutputStream()){o.write(json.getBytes(StandardCharsets.UTF_8));}
+        InputStream in=c.getResponseCode()<400?c.getInputStream():c.getErrorStream();
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){
+            StringBuilder sb=new StringBuilder();String l;while((l=r.readLine())!=null)sb.append(l);
+            if(c.getResponseCode()>=400)throw new IOException("Auth "+c.getResponseCode()+": "+sb);
+            return sb.toString();}}
     public String realtimeUrl() {
         return FlakbatConfig.SUPABASE_URL.replace("https://", "wss://")
                 + "/realtime/v1/websocket?apikey="
