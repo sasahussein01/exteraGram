@@ -2047,6 +2047,44 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             phoneOutlineView.setText(getString(R.string.PhoneNumber));
             addView(phoneOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 8, 16, 8));
 
+            TextView googleDivider = new TextView(context);
+            googleDivider.setText("أو");
+            googleDivider.setGravity(Gravity.CENTER);
+            googleDivider.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            googleDivider.setTextColor(0xFF707579);
+            addView(googleDivider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 10, 16, 10));
+
+            LinearLayout googleButton = new LinearLayout(context);
+            googleButton.setOrientation(HORIZONTAL);
+            googleButton.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable googleBg = new android.graphics.drawable.GradientDrawable();
+            googleBg.setColor(0xFFFFFFFF);
+            googleBg.setCornerRadius(dp(12));
+            googleBg.setStroke(dp(1), 0xFFDADCE0);
+            googleButton.setBackground(googleBg);
+            googleButton.setElevation(dp(1));
+            TextView googleLogo = new TextView(context);
+            googleLogo.setText("G");
+            googleLogo.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+            googleLogo.setTypeface(Typeface.DEFAULT_BOLD);
+            googleLogo.setTextColor(0xFF4285F4);
+            googleLogo.setGravity(Gravity.CENTER);
+            googleButton.addView(googleLogo, LayoutHelper.createLinear(32, 32, 0, 0, 8, 0));
+            TextView googleText = new TextView(context);
+            googleText.setText("تسجيل بحساب جوجل");
+            googleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            googleText.setTypeface(AndroidUtilities.bold());
+            googleText.setTextColor(0xFF3C4043);
+            googleText.setGravity(Gravity.CENTER);
+            googleButton.addView(googleText, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            addView(googleButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52, 16, 0, 16, 8));
+            googleButton.setOnClickListener(view -> {
+                try {
+                    view.getContext().startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(com.flakbat.messenger.backend.FlakbatBackend.googleOAuthUrl())));
+                } catch (Exception ignored) {}
+            });
+
             plusTextView = new TextView(context);
             plusTextView.setText("+");
             plusTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
