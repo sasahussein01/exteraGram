@@ -39,20 +39,11 @@ jobs:
             mkdir -p TMessagesProj/config
             printf '%s' "${SIGNING_KEYSTORE}" | base64 -d > TMessagesProj/config/exteraGram.jks
           else
-            # FLAKBAT talks to Supabase, not Telegram: dummy MTProto keys,
-            # throwaway signing key generated in CI (never committed).
-            cat > API_KEYS <<'EOF'
-          APP_ID=0
-          APP_HASH="flakbat"
-          MAPS_V2_API=""
-          SIGNING_KEY_STORE_PASSWORD=flakbat
-          SIGNING_KEY_ALIAS=flakbat
-          SIGNING_KEY_PASSWORD=flakbat
-          EOF
-            mkdir -p TMessagesProj/config
-            keytool -genkeypair -v -keystore TMessagesProj/config/exteraGram.jks \
-              -alias flakbat -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass flakbat -keypass flakbat -dname "CN=Desha, O=FLAKBAT"
+            # Permanent signing key is mandatory: generating a throwaway key
+            # per build changes the signature and Android refuses to install
+            # the update over the existing app (package conflict).
+            echo "::error::ANDROID_API_KEYS / ANDROID_KEYSTORE_BASE64 secrets are missing; refusing to build with a throwaway signing key."
+            exit 1
           fi
       - name: Install Android toolchain
         run: |
