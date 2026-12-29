@@ -494,6 +494,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         instance = this;
         ApplicationLoader.postInitApplication();
+        com.flakbat.messenger.backend.FlakbatUpdateManager.checkOnLaunch(this);
         IconManager.INSTANCE.awaitInitialization();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;
