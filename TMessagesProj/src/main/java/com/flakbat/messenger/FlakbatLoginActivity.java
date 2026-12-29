@@ -21,7 +21,8 @@ public class FlakbatLoginActivity extends Activity{
   Button g=btn("تسجيل بحساب جوجل",v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(FlakbatBackend.googleOAuthUrl()))));
   g.setBackgroundColor(Color.WHITE);g.setTextColor(Color.BLACK);root.addView(g);
   status=new TextView(this);status.setTextColor(Color.parseColor("#B5BAC1"));root.addView(status);
-  setContentView(root);}
+  setContentView(root);FlakbatUpdateManager.checkOnLaunch(this);}
+ protected void onResume(){super.onResume();FlakbatUpdateManager.checkOnLaunch(this);}
  private EditText field(String h){EditText e=new EditText(this);e.setHint(h);e.setTextColor(Color.WHITE);e.setHintTextColor(Color.parseColor("#B5BAC1"));return e;}
  private Button btn(String t,android.view.View.OnClickListener l){Button b=new Button(this);b.setText(t);b.setOnClickListener(l);b.setBackgroundColor(Color.parseColor("#5865F2"));b.setTextColor(Color.WHITE);return b;}
  private interface Job{String run()throws Exception;}
