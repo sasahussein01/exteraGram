@@ -5,8 +5,6 @@ plugins {
     id 'com.chaquo.python'
     id 'org.jetbrains.kotlin.plugin.serialization'
     id 'com.google.devtools.ksp'
-    id 'com.google.gms.google-services'
-    id 'com.google.firebase.crashlytics'
     id 'androidx.baselineprofile'
     id 'idea'
     id 'org.telegram.build-plugin'
@@ -48,8 +46,18 @@ configurations.implementation {
     exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
 }
 
-apply plugin: 'com.google.gms.google-services'
-apply plugin: 'com.google.firebase.crashlytics'
+def googleServicesFile = file("google-services.json")
+def hasGoogleServicesForPackage = false
+if (googleServicesFile.exists()) {
+    def gsJson = new groovy.json.JsonSlurper().parse(googleServicesFile)
+    hasGoogleServicesForPackage = gsJson?.client?.any {
+        it?.client_info?.android_client_info?.package_name == APP_PACKAGE
+    } ?: false
+}
+if (hasGoogleServicesForPackage) {
+    apply plugin: 'com.google.gms.google-services'
+    apply plugin: 'com.google.firebase.crashlytics'
+}
 apply plugin: 'androidx.baselineprofile'
 
 def isPmBuild = "false"
@@ -78,9 +86,9 @@ apply from: "$projectDir/gradle/extera-locales.gradle"
 apply from: "$projectDir/gradle/extera-appicons.gradle"
 
 android {
-    compileSdkVersion 37
+    compileSdkVersion 36
     buildToolsVersion "36.0.0"
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "28.2.13676358"
     namespace = 'org.telegram.messenger'
 
     baselineProfile {
@@ -110,6 +118,7 @@ android {
         buildConfigField 'int', 'APP_ID', localProperties.getProperty("APP_ID")
         buildConfigField 'String', 'APP_HASH', localProperties.getProperty("APP_HASH")
         buildConfigField 'boolean', 'DEBUG_PRIVATE_VERSION', 'false'
+        buildConfigField 'boolean', 'STEALTH_BUILD', 'false'
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials
         resValue 'string', 'MAPS_V2_API', localProperties.getProperty("MAPS_V2_API")
@@ -119,8 +128,12 @@ android {
 
         externalNativeBuild {
             cmake {
-                version = '4.0.0+'
+                version = '3.22.1'
                 arguments '-DANDROID_PLATFORM=android-23' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                def ccacheLauncher = providers.gradleProperty('wickedgram.ccache').orNull
+                if (ccacheLauncher != null && !ccacheLauncher.isBlank()) {
+                    arguments "-DCMAKE_C_COMPILER_LAUNCHER=${ccacheLauncher}", "-DCMAKE_CXX_COMPILER_LAUNCHER=${ccacheLauncher}"
+                }
             }
         }
     }
@@ -158,7 +171,7 @@ android {
 
     signingConfigs {
         release {
-            storeFile file("config/deshagram.jks")
+            storeFile file("config/exteraGram.jks")
             storePassword localProperties.getProperty("SIGNING_KEY_STORE_PASSWORD")
             keyAlias localProperties.getProperty("SIGNING_KEY_ALIAS")
             keyPassword localProperties.getProperty("SIGNING_KEY_PASSWORD")
@@ -230,6 +243,20 @@ android {
             }
         }
 
+        stealth {
+            dimension "appType"
+            applicationIdSuffix ".stealth"
+            proguardFiles 'proguard-rules-full.pro'
+            buildConfigField "boolean", "EXTERA_HOOK_EMBEDDED", "true"
+            buildConfigField "boolean", "STEALTH_BUILD", "true"
+            buildConfigField "int", "EXTERA_ANALYZER_APP_VERSION_CODE", APP_VERSION_CODE
+            externalNativeBuild {
+                cmake {
+                    arguments "-DANDROID_STL=c++_shared", "-DEXTERA_HOOK_EMBEDDED=ON"
+                }
+            }
+        }
+
         enabledAbiConfig.each { name, config ->
             register(name) {
                 dimension "minApi"
@@ -258,6 +285,14 @@ android {
         }
     }
 
+    sourceSets {
+        stealth {
+            java.srcDir 'src/full/java'
+            kotlin.srcDir 'src/full/java'
+            manifest.srcFile 'src/full/AndroidManifest.xml'
+        }
+    }
+
     buildFeatures {
         buildConfig true
         resValues true
@@ -271,7 +306,7 @@ android {
 androidComponents {
     beforeVariants(selector().all()) { variant ->
         def names = variant.productFlavors.collect { it.second }
-        if (names.contains("full") && (names.contains("x86") || names.contains("x64"))) {
+        if ((names.contains("full") || names.contains("stealth")) && (names.contains("x86") || names.contains("x64"))) {
             variant.enable = false
             return
         }
@@ -295,10 +330,12 @@ androidComponents {
         def abi = abiConfig.containsKey(apiFlavorName) ? abiConfig[apiFlavorName][2] : 'universal'
         def abiVersionCode = abiConfig.containsKey(apiFlavorName) ? abiConfig[apiFlavorName][1] : 9
         def baseVersionCode = android.defaultConfig.versionCode
+        def buildNumberRaw = providers.gradleProperty('wickedgram.buildNumber').orNull
+        def buildNumber = (buildNumberRaw != null && buildNumberRaw.isInteger()) ? Math.max(0, buildNumberRaw.toInteger()) : 0
 
         variant.outputs.each { output ->
-            output.outputFileName.set("exteraGram-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
-            output.versionCode.set(baseVersionCode * (isPmBuild == "true" ? 100 : 10) + abiVersionCode)
+            output.outputFileName.set("Wickedgram-${appTypeFlavorName}-${buildTypePrefix}${abi}-${formattedDate}.apk")
+            output.versionCode.set(baseVersionCode * (isPmBuild == "true" ? 100000 : 10000) + buildNumber * 10 + abiVersionCode)
         }
     }
 }
@@ -320,6 +357,7 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.19.1'
     implementation 'androidx.annotation:annotation-jvm:1.11.0'
 
+    implementation 'com.google.re2j:re2j:1.8'
     implementation 'com.google.android.material:material:1.14.0'
     implementation 'androidx.palette:palette-ktx:1.1.0'
     implementation 'androidx.dynamicanimation:dynamicanimation-ktx:1.1.0'
@@ -381,6 +419,10 @@ dependencies {
     fullImplementation("com.exteragram.hook.thirdparty:lsplant:6.4-extera.8")
     fullImplementation("com.bytedance.android:shadowhook:2.0.1")
     fullImplementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
+    stealthImplementation("com.exteragram.hook:hook-core:1.0.0")
+    stealthImplementation("com.exteragram.hook.thirdparty:lsplant:6.4-extera.8")
+    stealthImplementation("com.bytedance.android:shadowhook:2.0.1")
+    stealthImplementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 
     implementation ('com.google.guava:guava:33.8.0-android') {
         exclude group: 'com.google.code.findbugs', module: 'jsr305'
@@ -414,6 +456,8 @@ dependencies {
 
     fullImplementation 'com.linkedin.dexmaker:dexmaker:2.28.6'
     fullImplementation 'org.mvel:mvel2:2.5.4.Final'
+    stealthImplementation 'com.linkedin.dexmaker:dexmaker:2.28.6'
+    stealthImplementation 'org.mvel:mvel2:2.5.4.Final'
 
     implementation "io.github.immat0x1:simplifiles:0.1.6"
 
