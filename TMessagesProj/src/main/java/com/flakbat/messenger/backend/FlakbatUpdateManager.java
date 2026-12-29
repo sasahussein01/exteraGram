@@ -46,7 +46,7 @@ public final class FlakbatUpdateManager {
     private static final String PREFS = "flakbat_updates";
     private static final String KEY_APPLIED = "applied_version";
     private static final String KEY_LAST_CHECK = "last_check_ms";
-    private static final long CHECK_INTERVAL_MS = 60L * 60L * 1000L;
+    private static final long CHECK_INTERVAL_MS = 0L;
     private static final int NOTIFICATION_ID = 9101;
     private static volatile boolean checking;
     private static volatile boolean dialogShowing;
@@ -93,6 +93,7 @@ public final class FlakbatUpdateManager {
                     });
                 }
             } catch (Exception ignored) {
+                prefs.edit().remove(KEY_LAST_CHECK).apply();
                 // Offline / server hiccup: retry on next launch, never crash.
             } finally {
                 checking = false;
