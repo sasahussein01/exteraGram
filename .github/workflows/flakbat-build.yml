@@ -1,7 +1,7 @@
 name: FLAKBAT APK (Wickedgram + Supabase)
 on:
   push:
-    branches: ["flakbat-wickedgram"]
+    branches: ["main", "flakbat-wickedgram"]
   workflow_dispatch:
 env:
   ANDROID_PLATFORM_PACKAGE: android-37.0
