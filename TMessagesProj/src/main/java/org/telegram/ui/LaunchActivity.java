@@ -494,8 +494,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         instance = this;
         ApplicationLoader.postInitApplication();
-        if (!UserConfig.getInstance(UserConfig.selectedAccount).isClientActivated() && !getSharedPreferences("flakbat",0).getBoolean("logged_in",false)) { startActivity(new android.content.Intent(this, com.flakbat.messenger.FlakbatLoginActivity.class)); finish(); return; }
-        com.flakbat.messenger.backend.FlakbatUpdateManager.checkOnLaunch(this);
         IconManager.INSTANCE.awaitInitialization();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;
@@ -524,6 +522,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         flagSecureReason.attach();
 
         super.onCreate(savedInstanceState);
+        handleFlakbatCallback(getIntent());
+        com.flakbat.messenger.backend.FlakbatUpdateManager.checkOnLaunch(this);
         updateTaskDescription();
         if (Build.VERSION.SDK_INT >= 24) {
             AndroidUtilities.isInMultiwindow = isInMultiWindowMode();
@@ -647,7 +647,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         LiteMode.addOnPowerSaverAppliedListener(onPowerSaverCallback = this::onPowerSaver);
         if (actionBarLayout.getFragmentStack().isEmpty() && (layersActionBarLayout == null || layersActionBarLayout.getFragmentStack().isEmpty())) {
-            if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
+            if (!UserConfig.getInstance(currentAccount).isClientActivated() && !getSharedPreferences("flakbat",0).getBoolean("logged_in",false)) {
                 actionBarLayout.addFragmentToStack(getClientNotActivatedFragment());
             } else {
                 MainTabsActivity mainTabsActivity = new MainTabsActivity();
@@ -1271,6 +1271,17 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public void removeOnUserLeaveHintListener(Runnable callback) {
         onUserLeaveHintListeners.remove(callback);
+    }
+
+    private boolean handleFlakbatCallback(Intent intent) {
+        if (intent == null || intent.getData() == null) return false;
+        String u = intent.getData().toString();
+        if (!u.startsWith("flakbat://auth-callback")) return false;
+        if (u.contains("access_token") || u.contains("code=")) {
+            getSharedPreferences("flakbat", 0).edit().putBoolean("logged_in", true).apply();
+            return true;
+        }
+        return false;
     }
 
     private BaseFragment getClientNotActivatedFragment() {
@@ -6549,6 +6560,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     public void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (handleFlakbatCallback(intent)) { recreate(); return; }
         // a fold / unfold in the background may already have switched isTablet() (the application gets the new
         // configuration first) while this activity's layouts are still the old ones: switch them before opening anything
         invalidateTabletMode();
