@@ -12,7 +12,7 @@ public class FlakbatLoginActivity extends Activity{
   root.setPadding(56,72,56,56);scroll.addView(root);
   TextView logo=new TextView(this);logo.setText("✈");logo.setTextSize(64);logo.setBackground(circle());
   logo.setTypeface(Typeface.DEFAULT_BOLD);logo.setTextColor(Color.WHITE);logo.setPadding(0,36,0,36);logo.setGravity(Gravity.CENTER);root.addView(logo);
-  TextView sub=new TextView(this);sub.setText("FLAKBAT\nمجتمعك، قنواتك، وأصحابك في مكان واحد");
+  TextView sub=new TextView(this);sub.setText(FlakbatRemoteConfig.getString(this,"login_subtitle","FLAKBAT\nمجتمعك، قنواتك، وأصحابك في مكان واحد"));
   sub.setTextColor(Color.parseColor("#707579"));sub.setTextSize(16);sub.setGravity(Gravity.CENTER);sub.setPadding(0,12,0,36);root.addView(sub);
   LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(40,40,40,40);
   GradientDrawable bg=new GradientDrawable();bg.setColor(Color.WHITE);bg.setCornerRadius(0);card.setBackground(bg);root.addView(card);
