@@ -7,7 +7,7 @@ public final class FlakbatBackend {
  private static String q(String s){return URLEncoder.encode(s,StandardCharsets.UTF_8);}
  private static String esc(String s){return s.replace("\\","\\\\").replace("\"","\\\"");}
  // Batch: auth email OTP
- public String sendEmailOtp(String email)throws IOException{return c.auth("otp","{\"email\":\""+esc(email)+"\",\"create_user\":true}");}
+ public String sendEmailOtp(String email)throws IOException{return c.auth("otp?redirect_to="+q("flakbat://auth-callback"),"{\"email\":\""+esc(email)+"\",\"create_user\":true}");}
  public String verifyEmailOtp(String email,String code)throws IOException{return c.auth("verify","{\"email\":\""+esc(email)+"\",\"token\":\""+esc(code)+"\",\"type\":\"email\"}");}
  // Phone OTP + Google OAuth (Supabase Auth, provider enabled in hoka-chat)
  public String sendPhoneOtp(String phone)throws IOException{return c.auth("otp","{\"phone\":\""+esc(phone)+"\",\"create_user\":true}");}
