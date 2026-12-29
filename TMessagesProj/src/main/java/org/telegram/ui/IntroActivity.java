@@ -108,6 +108,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private TextView switchLanguageTextView;
     private GradientDrawable startMessagingButtonBackground;
     private TextView startMessagingButton;
+    private TextView googleButton;
     private FrameLayout frameLayout2;
     private FrameLayout frameContainerView;
 
@@ -185,6 +186,11 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 y = oneFourth * 3 + (oneFourth - startMessagingButton.getMeasuredHeight()) / 2;
                 x = (getMeasuredWidth() - startMessagingButton.getMeasuredWidth()) / 2;
                 startMessagingButton.layout(x, y, x + startMessagingButton.getMeasuredWidth(), y + startMessagingButton.getMeasuredHeight());
+                if (googleButton != null) {
+                    int gy = y - googleButton.getMeasuredHeight() - dp(12);
+                    int gx = (getMeasuredWidth() - googleButton.getMeasuredWidth()) / 2;
+                    googleButton.layout(gx, gy, gx + googleButton.getMeasuredWidth(), gy + googleButton.getMeasuredHeight());
+                }
                 y -= dp(30);
                 x = (getMeasuredWidth() - switchLanguageTextView.getMeasuredWidth()) / 2;
                 switchLanguageTextView.layout(x, y - switchLanguageTextView.getMeasuredHeight(), x + switchLanguageTextView.getMeasuredWidth(), y);
@@ -382,6 +388,27 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
             presentFragment(new LoginActivity().setIntroView(frameContainerView, startMessagingButton), true);
             destroyed = true;
+        });
+
+        googleButton = new TextView(context);
+        googleButton.setText("تسجيل بحساب جوجل");
+        googleButton.setGravity(Gravity.CENTER);
+        googleButton.setTypeface(AndroidUtilities.bold());
+        googleButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        googleButton.setTextColor(0xFF3390EC);
+        GradientDrawable googleBg = new GradientDrawable();
+        googleBg.setColor(0xFFFFFFFF);
+        googleBg.setCornerRadius(dp(24));
+        googleBg.setStroke(dp(1), 0xFF3390EC);
+        googleButton.setBackground(googleBg);
+        googleButton.setPadding(dp(34), 0, dp(34), 0);
+        ScaleStateListAnimator.apply(googleButton, .02f, 1.2f);
+        frameContainerView.addView(googleButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 16, 0, 16, 136));
+        googleButton.setOnClickListener(view -> {
+            try {
+                view.getContext().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(com.flakbat.messenger.backend.FlakbatBackend.googleOAuthUrl())));
+            } catch (Exception ignored) {}
         });
 
         bottomPages = new BottomPagesView(context, viewPager, 6);
