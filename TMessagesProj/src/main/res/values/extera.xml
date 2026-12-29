@@ -12,7 +12,7 @@
 -->
 
 <resources>
-    <string name="exteraAppName" translatable="false">Wickedgram</string>
+    <string name="exteraAppName" translatable="false">FLAKBAT</string>
     <string name="Preferences">Wickedgram Preferences</string>
 
     <!-- Main Menu -->

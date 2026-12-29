@@ -1,0 +1,81 @@
+name: FLAKBAT APK (Wickedgram + Supabase)
+on:
+  push:
+    branches: ["flakbat-wickedgram"]
+  workflow_dispatch:
+env:
+  ANDROID_PLATFORM_PACKAGE: android-37.0
+  ANDROID_BUILD_TOOLS: 36.0.0
+  ANDROID_NDK_VERSION: 29.0.14206865
+  ANDROID_CMAKE_VERSION: 4.0.3
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - run: git config --global submodule.fetchJobs 4
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare API_KEYS and signing keystore
+        env:
+          API_CONFIGURATION: ${{ secrets.ANDROID_API_KEYS }}
+          SIGNING_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${API_CONFIGURATION}" ] && [ -n "${SIGNING_KEYSTORE}" ]; then
+            printf '%s' "${API_CONFIGURATION}" > API_KEYS
+            mkdir -p TMessagesProj/config
+            printf '%s' "${SIGNING_KEYSTORE}" | base64 -d > TMessagesProj/config/exteraGram.jks
+          else
+            # FLAKBAT talks to Supabase, not Telegram: dummy MTProto keys,
+            # throwaway signing key generated in CI (never committed).
+            cat > API_KEYS <<'EOF'
+          APP_ID=0
+          APP_HASH="flakbat"
+          MAPS_V2_API=""
+          SIGNING_KEY_STORE_PASSWORD=flakbat
+          SIGNING_KEY_ALIAS=flakbat
+          SIGNING_KEY_PASSWORD=flakbat
+          EOF
+            mkdir -p TMessagesProj/config
+            keytool -genkeypair -v -keystore TMessagesProj/config/exteraGram.jks \
+              -alias flakbat -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass flakbat -keypass flakbat -dname "CN=Desha, O=FLAKBAT"
+          fi
+      - name: Install Android toolchain
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" --install "platforms;${ANDROID_PLATFORM_PACKAGE}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}" "cmake;${ANDROID_CMAKE_VERSION}"
+          printf 'sdk.dir=%s\ncmake.dir=%s\npython.build=%s\n' "${ANDROID_HOME}" "${ANDROID_HOME}/cmake/${ANDROID_CMAKE_VERSION}" "$(command -v python3.11)" > local.properties
+      - name: Assemble FLAKBAT APK
+        run: |
+          set -euo pipefail
+          mkdir -p build/reports/flakbat
+          bash ./gradlew :TMessagesProj:assembleFullArm64Debug --console=plain --no-daemon --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' 2>&1 | tee build/reports/flakbat/assemble.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FLAKBAT-arm64-${{ github.sha }}
+          path: TMessagesProj/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: FLAKBAT-build-log-${{ github.sha }}
+          path: build/reports/flakbat/assemble.log
+          if-no-files-found: ignore
+          retention-days: 14

@@ -20,6 +20,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 
 import com.exteragram.messenger.feed.FeedRequestNormalizer;
+import com.flakbat.messenger.backend.TelegramTransportGate;
 import com.exteragram.messenger.security.SensitivePaymentForms;
 import com.exteragram.messenger.plugins.hooks.PluginsHooks;
 import com.exteragram.messenger.plugins.PluginsController;
@@ -776,6 +777,11 @@ public class ConnectionsManager extends BaseController {
     }
 
     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
+        // FLAKBAT: Telegram MTProto transport removed; backend is Supabase.
+        if (!TelegramTransportGate.allowTelegramTransport()) {
+            FileLog.d("FLAKBAT backend: Telegram transport disabled, Supabase adapter active");
+            return;
+        }
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
         if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
