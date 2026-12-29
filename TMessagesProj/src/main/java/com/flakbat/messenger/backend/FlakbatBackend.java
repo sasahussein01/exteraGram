@@ -9,6 +9,10 @@ public final class FlakbatBackend {
  // Batch: auth email OTP
  public String sendEmailOtp(String email)throws IOException{return c.auth("otp","{\"email\":\""+esc(email)+"\",\"create_user\":true}");}
  public String verifyEmailOtp(String email,String code)throws IOException{return c.auth("verify","{\"email\":\""+esc(email)+"\",\"token\":\""+esc(code)+"\",\"type\":\"email\"}");}
+ // Phone OTP + Google OAuth (Supabase Auth, provider enabled in hoka-chat)
+ public String sendPhoneOtp(String phone)throws IOException{return c.auth("otp","{\"phone\":\""+esc(phone)+"\",\"create_user\":true}");}
+ public String verifyPhoneOtp(String phone,String code)throws IOException{return c.auth("verify","{\"phone\":\""+esc(phone)+"\",\"token\":\""+esc(code)+"\",\"type\":\"sms\"}");}
+ public static String googleOAuthUrl(){return FlakbatConfig.SUPABASE_URL+"/auth/v1/authorize?provider=google&redirect_to="+q("flakbat://auth-callback");}
  // Batch: profiles / unique numeric id / username check
  public String profileByUsername(String u)throws IOException{return c.rest("GET","profiles?username=eq."+q(u)+"&select=*",null);}
  public String updateProfile(String id,String json)throws IOException{return c.rest("PATCH","profiles?id=eq."+q(id),json);}
